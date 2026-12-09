@@ -276,6 +276,54 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QVERIFY(backend.error().contains("nope.mp3"));
     }
 
+    void backendRemembersRecentSongs()
+    {
+        QSettings().remove("recent");
+        QTemporaryDir dir;
+        QVERIFY(makeTones(dir));
+        // A second song, filed under an artist inside the stems folder.
+        const QString artist = dir.filePath("Stems/Band/other song");
+        QVERIFY(QDir().mkpath(artist));
+        for (const QString &stem : QStringList{"vocals", "drums", "bass"})
+            QVERIFY(QFile::copy(dir.filePath("song/" + stem + ".wav"), artist + "/" + stem + ".wav"));
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/nonexistent-demucs");
+        {
+            Backend backend(&picker, &separator);
+            QVERIFY(backend.recent().isEmpty());
+            backend.openPath(dir.filePath("song"));
+            QTRY_VERIFY_WITH_TIMEOUT(backend.mixer()->loaded(), 10000);
+            backend.openPath(artist);
+            QTRY_COMPARE_WITH_TIMEOUT(backend.mixer()->title(), QString("other song"), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(backend.mixer()->loaded(), 10000);
+        }
+
+        // Newest first, kept between launches, artist from the folder above.
+        Backend backend(&picker, &separator);
+        QCOMPARE(backend.recent().size(), 2);
+        const QVariantMap first = backend.recent()[0].toMap();
+        QCOMPARE(first["title"].toString(), QString("other song"));
+        QCOMPARE(first["artist"].toString(), QString("Band"));
+        QCOMPARE(backend.recent()[1].toMap()["title"].toString(), QString("song"));
+
+        // Opening one again moves it to the top, without a second entry.
+        backend.openRecent(1);
+        QTRY_COMPARE_WITH_TIMEOUT(backend.mixer()->title(), QString("song"), 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.mixer()->loaded(), 10000);
+        QCOMPARE(backend.recent().size(), 2);
+        QCOMPARE(backend.recent()[0].toMap()["title"].toString(), QString("song"));
+
+        // A folder that's gone leaves the list and says so.
+        QVERIFY(QDir(artist).removeRecursively());
+        backend.openRecent(1);
+        QVERIFY(backend.error().contains("other song"));
+        QCOMPARE(backend.recent().size(), 1);
+
+        backend.clearRecent();
+        QVERIFY(backend.recent().isEmpty());
+        QVERIFY(!QSettings().contains("recent"));
+    }
+
     void backendSaysWhenDemucsIsMissing()
     {
         QTemporaryDir dir;

@@ -182,5 +182,11 @@
   "Finding the verses and choruses…": "Strophen und Refrains werden gesucht…",
   "No sections found": "Keine Abschnitte gefunden",
   "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Klicken, um ab hier zu spielen (Strg+← →).",
-  "Previous or next section": "Vorheriger oder nächster Abschnitt"
+  "Previous or next section": "Vorheriger oder nächster Abschnitt",
+  "Recent": "Zuletzt",
+  "Open a song you had open lately (R)": "Einen kürzlich geöffneten Song öffnen (R)",
+  "Clear the list": "Liste leeren",
+  "%1 isn't there any more, so it's off the recent list.": "%1 gibt es nicht mehr und wurde aus der Liste der zuletzt geöffneten entfernt.",
+  "Open a recent song": "Einen zuletzt geöffneten Song öffnen",
+  "Open a recent song (on the start screen)": "Einen zuletzt geöffneten Song öffnen (auf dem Startbildschirm)"
 }

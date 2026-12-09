@@ -105,6 +105,8 @@ your system (`omarchy-update`).
 | `Space` | Play or pause (open a song when none is loaded) |
 | `O` | Open a song or a stems folder (or drop one on the window) |
 | `L` | Split a song from a YouTube link |
+| `R` | Open a recent song |
+| `1`–`9` | Open a recent song (on the start screen) |
 | `Ctrl+V` | Split the YouTube link on the clipboard |
 | `1`–`6` | Mute a stem |
 | `Ctrl+1`–`6` | Solo a stem |

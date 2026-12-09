@@ -182,5 +182,11 @@
   "Finding the verses and choruses…": "Finder vers og omkvæd…",
   "No sections found": "Ingen afsnit fundet",
   "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Klik for at spille herfra (Ctrl+← →).",
-  "Previous or next section": "Forrige eller næste afsnit"
+  "Previous or next section": "Forrige eller næste afsnit",
+  "Recent": "Seneste",
+  "Open a song you had open lately (R)": "Åbn en sang, du havde åben for nylig (R)",
+  "Clear the list": "Ryd listen",
+  "%1 isn't there any more, so it's off the recent list.": "%1 findes ikke længere, så den er fjernet fra listen over seneste.",
+  "Open a recent song": "Åbn en nylig sang",
+  "Open a recent song (on the start screen)": "Åbn en nylig sang (på startskærmen)"
 }

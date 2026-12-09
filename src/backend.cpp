@@ -14,6 +14,7 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     : QObject(parent), m_picker(picker), m_separator(separator),
       m_downloader(downloader ? downloader : &m_ownDownloader) {
     m_sixStems = QSettings().value("sixStems", false).toBool();
+    m_recent = QSettings().value("recent").toStringList();
 
     connect(m_picker, &FilePicker::openSelected, this, &Backend::openUrl);
     connect(m_picker, &FilePicker::saveSelected, this, &Backend::writeMix);
@@ -78,7 +79,10 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     // Each song comes back the way it was left: pitch, mutes, solos, volumes.
     m_mixer.setAutosave(true);
     connect(&m_mixer, &Mixer::loadedChanged, this, [this] {
-        if (m_mixer.loaded() && m_mixer.restoreSettings())
+        if (!m_mixer.loaded())
+            return;
+        rememberRecent(m_mixer.folder());
+        if (m_mixer.restoreSettings())
             setNotice(tr("Restored this song's mix"));
     });
     connect(&m_mixer, &Mixer::audioFailed, this, &Backend::setError);
@@ -154,6 +158,7 @@ void Backend::setStemsRoot(const QString &root) {
     m_separator->setStemsRoot(clean);
     m_downloader->setFolder(clean + "/Downloads");
     emit stemsRootChanged();
+    emit recentChanged();
 }
 
 void Backend::chooseStemsRoot() {
@@ -409,6 +414,71 @@ void Backend::loadFolder(const QString &folder) {
     m_song.clear();
     emit busyChanged();
     m_mixer.load(Separator::stemFiles(folder), folder, QFileInfo(folder).fileName());
+}
+
+QVariantList Backend::recent() const {
+    // No file checks here: the stems folder can be a slow network share.
+    QVariantList list;
+    const QString root = QDir::cleanPath(stemsRoot());
+    for (const QString &folder : m_recent) {
+        const QFileInfo info(folder);
+        const QString parent = info.absolutePath();
+        list << QVariantMap{{"folder", folder}, {"title", info.fileName()},
+                            {"artist", parent == root ? QString() : QFileInfo(parent).fileName()}};
+    }
+    return list;
+}
+
+void Backend::setRecentFolders(const QStringList &folders) {
+    if (folders == m_recent)
+        return;
+    m_recent = folders;
+    QSettings settings;
+    if (m_recent.isEmpty())
+        settings.remove("recent");
+    else
+        settings.setValue("recent", m_recent);
+    emit recentChanged();
+}
+
+void Backend::rememberRecent(const QString &folder) {
+    if (folder.isEmpty())
+        return;
+    QStringList folders = m_recent;
+    const QString clean = QDir::cleanPath(QFileInfo(folder).absoluteFilePath());
+    folders.removeAll(clean);
+    folders.prepend(clean);
+    setRecentFolders(folders.mid(0, maxRecent));
+}
+
+void Backend::openRecent(int index) {
+    if (index < 0 || index >= m_recent.size())
+        return;
+    if (busy()) {
+        setError(tr("Wait for the current job to finish, or press Esc to cancel it."));
+        return;
+    }
+    const QString folder = m_recent[index];
+    if (!Separator::isStemsFolder(folder)) {
+        forgetRecent(index);
+        setError(tr("%1 isn't there any more, so it's off the recent list.").arg(QFileInfo(folder).fileName()));
+        return;
+    }
+    if (folder == m_mixer.folder() && m_mixer.loaded())
+        return;
+    openPath(folder);
+}
+
+void Backend::forgetRecent(int index) {
+    if (index < 0 || index >= m_recent.size())
+        return;
+    QStringList folders = m_recent;
+    folders.removeAt(index);
+    setRecentFolders(folders);
+}
+
+void Backend::clearRecent() {
+    setRecentFolders({});
 }
 
 void Backend::openTarget(const QString &target) {

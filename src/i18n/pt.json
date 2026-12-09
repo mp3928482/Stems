@@ -184,5 +184,11 @@
   "Finding the verses and choruses…": "A procurar versos e refrões…",
   "No sections found": "Nenhuma secção encontrada",
   "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Clique para tocar a partir daqui (Ctrl+← →).",
-  "Previous or next section": "Secção anterior ou seguinte"
+  "Previous or next section": "Secção anterior ou seguinte",
+  "Recent": "Recentes",
+  "Open a song you had open lately (R)": "Abrir uma música aberta recentemente (R)",
+  "Clear the list": "Limpar a lista",
+  "%1 isn't there any more, so it's off the recent list.": "%1 não existe mais, então saiu da lista de recentes.",
+  "Open a recent song": "Abrir uma música recente",
+  "Open a recent song (on the start screen)": "Abrir uma música recente (na tela inicial)"
 }

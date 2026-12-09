@@ -21,6 +21,8 @@ ApplicationWindow {
     readonly property color line: "#26262b"
     readonly property color dim: "#8a8a93"
     property bool helpVisible: false
+    // How many recent songs fit on the start screen, up to 9.
+    property int recentShown: 0
 
     function stemLabel(name) {
         switch (name) {
@@ -118,6 +120,7 @@ ApplicationWindow {
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; enabled: !linkDialog.visible; onActivated: linkDialog.show() }
     Shortcut { sequences: ["E", "Ctrl+E"]; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: backend.exportMix() }
     Shortcut { sequence: "F"; context: Qt.ApplicationShortcut; onActivated: backend.showFolder() }
+    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; enabled: !backend.busy; onActivated: recentMenu.toggle() }
     Shortcut { sequence: "I"; context: Qt.ApplicationShortcut; enabled: !backend.engineReady; onActivated: backend.installEngine() }
     Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; enabled: !backend.busy; onActivated: backend.switchStems(!backend.sixStems) }
     Shortcut { sequences: [",", "Ctrl+,"]; context: Qt.ApplicationShortcut; onActivated: settingsDialog.open() }
@@ -148,9 +151,24 @@ ApplicationWindow {
     Repeater {
         model: 6
         Item {
-            Shortcut { sequence: String(index + 1); context: Qt.ApplicationShortcut; onActivated: mixer.toggleMute(index) }
+            Shortcut { sequence: String(index + 1); context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: mixer.toggleMute(index) }
             Shortcut { sequence: "Ctrl+" + (index + 1); context: Qt.ApplicationShortcut; onActivated: mixer.toggleSolo(index) }
         }
+    }
+
+    // With nothing open, 1 – 9 open the recent songs listed on the start screen.
+    Repeater {
+        model: 9
+        Item {
+            Shortcut { sequence: String(index + 1); context: Qt.ApplicationShortcut
+                enabled: !mixer.loaded && !mixer.loading && !backend.busy && index < win.recentShown
+                onActivated: backend.openRecent(index) }
+        }
+    }
+
+    // A recent song's name, with the artist folder it's filed under.
+    function recentLabel(entry) {
+        return entry.artist.length > 0 ? qsTr("%1 — %2").arg(entry.title).arg(entry.artist) : entry.title
     }
 
     // Right-to-left languages mirror the window; the Translator sets the
@@ -222,6 +240,54 @@ ApplicationWindow {
                         onClicked: backend.open()
                     }
                     Button {
+                        id: recentButton
+                        text: qsTr("Recent")
+                        flat: true
+                        enabled: !backend.busy && backend.recent.length > 0
+                        onClicked: recentMenu.toggle()
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 600
+                        ToolTip.text: qsTr("Open a song you had open lately (R)")
+
+                        Menu {
+                            id: recentMenu
+                            y: recentButton.height
+                            width: Math.min(win.width - 48, 460)
+                            // A flat panel: Material's own is see-through offscreen.
+                            background: Rectangle {
+                                implicitWidth: 200
+                                radius: theme.radius
+                                color: win.panel
+                                border.color: win.line
+                            }
+
+                            function toggle() {
+                                if (visible)
+                                    close()
+                                else if (backend.recent.length > 0)
+                                    open()
+                            }
+
+                            Instantiator {
+                                model: backend.recent
+                                delegate: MenuItem {
+                                    required property var modelData
+                                    required property int index
+                                    text: win.recentLabel(modelData)
+                                    font.weight: modelData.folder === mixer.folder ? Font.DemiBold : Font.Normal
+                                    onTriggered: backend.openRecent(index)
+                                }
+                                onObjectAdded: (index, object) => recentMenu.insertItem(index, object)
+                                onObjectRemoved: (index, object) => recentMenu.removeItem(object)
+                            }
+                            MenuSeparator {}
+                            MenuItem {
+                                text: qsTr("Clear the list")
+                                onTriggered: backend.clearRecent()
+                            }
+                        }
+                    }
+                    Button {
                         text: qsTr("Link")
                         flat: true
                         onClicked: linkDialog.show()
@@ -275,6 +341,7 @@ ApplicationWindow {
 
                 // Nothing open yet.
                 ColumnLayout {
+                    id: startScreen
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 64, 520)
                     spacing: 18
@@ -315,6 +382,7 @@ ApplicationWindow {
                     }
 
                     Label {
+                        id: storageNote
                         Layout.fillWidth: true
                         horizontalAlignment: Text.AlignHCenter
                         wrapMode: Text.WordWrap
@@ -322,10 +390,72 @@ ApplicationWindow {
                         text: qsTr("Stems are saved in %1, so a song only has to be split once.").arg(backend.stemsRoot)
                     }
 
+                    // The songs open lately, one key each.
+                    ColumnLayout {
+                        Layout.fillWidth: true
+                        Layout.topMargin: 6
+                        spacing: 2
+                        id: recentList
+                        visible: win.recentShown > 0
+
+                        // Rows of 38 px in what's left of the middle once the
+                        // drop box, the note, the Demucs panel and this
+                        // heading have their room.
+                        readonly property int fits: Math.floor((startScreen.parent.height - 40 - 200 - 18
+                            - storageNote.implicitHeight - 18 - (enginePanel.visible ? enginePanel.implicitHeight + 18 : 0)
+                            - 6 - 30) / 38)
+                        Binding { target: win; property: "recentShown"; value: Math.max(0, Math.min(9, backend.recent.length, recentList.fits)) }
+
+                        Label {
+                            Layout.bottomMargin: 4
+                            text: qsTr("Recent")
+                            font.weight: Font.DemiBold
+                        }
+                        Repeater {
+                            model: backend.recent.slice(0, win.recentShown)
+                            delegate: ItemDelegate {
+                                id: recentRow
+                                required property var modelData
+                                required property int index
+                                Layout.fillWidth: true
+                                implicitHeight: 36
+                                leftPadding: 10
+                                rightPadding: 10
+                                onClicked: backend.openRecent(index)
+                                background: Rectangle {
+                                    radius: theme.radius
+                                    color: recentRow.hovered ? win.panel : "transparent"
+                                }
+                                contentItem: RowLayout {
+                                    spacing: 12
+                                    Label {
+                                        Layout.preferredWidth: 14
+                                        text: (recentRow.index + 1).toLocaleString(Qt.locale(), "f", 0)
+                                        color: theme.accent
+                                        font.weight: Font.DemiBold
+                                    }
+                                    Label {
+                                        Layout.fillWidth: true
+                                        text: recentRow.modelData.title
+                                        elide: Text.ElideRight
+                                    }
+                                    Label {
+                                        Layout.maximumWidth: 180
+                                        text: recentRow.modelData.artist
+                                        color: win.dim
+                                        elide: Text.ElideRight
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Without Demucs there's nothing to split with; say so and offer to fix it.
                     Rectangle {
+                        id: enginePanel
                         Layout.fillWidth: true
                         Layout.preferredHeight: engineColumn.implicitHeight + 40
+                        implicitHeight: engineColumn.implicitHeight + 40
                         visible: !backend.engineReady
                         radius: theme.radius
                         color: win.panel

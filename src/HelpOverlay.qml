@@ -13,6 +13,8 @@ Rectangle {
         ["Space", qsTr("Play or pause (open a song when none is loaded)")],
         ["O", qsTr("Open a song or a stems folder")],
         ["L", qsTr("Split a song from a YouTube link")],
+        ["R", qsTr("Open a recent song")],
+        ["1 – 9", qsTr("Open a recent song (on the start screen)")],
         ["Ctrl+V", qsTr("Split the YouTube link on the clipboard")],
         ["1 – 6", qsTr("Mute a stem")],
         ["Ctrl+1 – 6", qsTr("Solo a stem")],

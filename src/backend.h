@@ -42,6 +42,9 @@ class Backend : public QObject {
     Q_PROPERTY(bool askHasStems READ askHasStems NOTIFY askChanged)
     Q_PROPERTY(QString source READ source NOTIFY sourceChanged)
     Q_PROPERTY(QVariantList dependencies READ dependencies NOTIFY dependenciesChanged)
+    // Stems folders opened lately, newest first: {folder, title, artist}.
+    // artist is the folder they sit in, unless that's the stems folder itself.
+    Q_PROPERTY(QVariantList recent READ recent NOTIFY recentChanged)
     Q_PROPERTY(QObject *mixer READ mixerObject CONSTANT)
 
 public:
@@ -73,6 +76,8 @@ public:
     int askKind() const { return m_askKind; }
     bool askHasStems() const;
     QVariantList dependencies() const { return m_dependencies; }
+    QVariantList recent() const;
+    static constexpr int maxRecent = 10;
     // The song the open stems were split from, if Stems split or opened it.
     QString source() const { return m_source; }
     Mixer *mixer() { return &m_mixer; }
@@ -110,6 +115,11 @@ public:
     Q_INVOKABLE void exportMix();
     Q_INVOKABLE void showFolder();
     Q_INVOKABLE void dismissError() { setError({}); }
+    // Opens the stems at that place in the recent list; a folder that's gone
+    // leaves the list.
+    Q_INVOKABLE void openRecent(int index);
+    Q_INVOKABLE void forgetRecent(int index);
+    Q_INVOKABLE void clearRecent();
 
     // The command that installs Demucs with CPU-only PyTorch through uv.
     // torchaudio 2.9 dropped the audio writer Demucs uses, hence the pins.
@@ -128,6 +138,7 @@ signals:
     void askChanged();
     void sourceChanged();
     void dependenciesChanged();
+    void recentChanged();
 
 private:
     void setError(const QString &message);
@@ -139,6 +150,8 @@ private:
     void setSource(const QString &song);
     void writeMix(const QUrl &url);
     void openTarget(const QString &target);
+    void rememberRecent(const QString &folder);
+    void setRecentFolders(const QStringList &folders);
 
     FilePicker *m_picker;
     Separator *m_separator;
@@ -160,4 +173,5 @@ private:
     Ask m_askKind = AskNone;
     bool m_askRevertsCount = false;
     QVariantList m_dependencies;
+    QStringList m_recent;
 };
