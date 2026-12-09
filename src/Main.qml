@@ -1160,6 +1160,14 @@ ApplicationWindow {
                     }
                 }
             }
+
+            // The name and a version number read the same in every language.
+            Label {
+                objectName: "settingsVersion"
+                Layout.topMargin: 12
+                text: "Stems " + Qt.application.version
+                color: win.dim
+            }
         }
     }
 
