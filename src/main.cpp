@@ -29,10 +29,18 @@ int main(int argc, char *argv[]) {
     if (command)
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
+    // Render on the GUI thread. With Qt's threaded render loop, a display
+    // change (monitor wake or reconnect) can race the render thread's
+    // QOpenGLContext::setScreen() against the QScreen going away and segfault
+    // (seen on Qt 6.12.1). The UI is light, so the extra thread buys nothing.
+    // An explicit QSG_RENDER_LOOP from the environment still wins.
+    if (!qEnvironmentVariableIsSet("QSG_RENDER_LOOP"))
+        qputenv("QSG_RENDER_LOOP", "basic");
+
     QGuiApplication app(argc, argv);
     app.setApplicationName("stems");
     app.setOrganizationName("stems");
-    app.setApplicationVersion("0.4.0");
+    app.setApplicationVersion("0.4.1");
 
     // Matches the window to stems.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.
