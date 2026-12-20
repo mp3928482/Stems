@@ -14,6 +14,7 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     : QObject(parent), m_picker(picker), m_separator(separator),
       m_downloader(downloader ? downloader : &m_ownDownloader) {
     m_sixStems = QSettings().value("sixStems", false).toBool();
+    m_separator->setPreferRoformer(QSettings().value("sixStemModel", "roformer").toString() != "demucs");
     m_recent = QSettings().value("recent").toStringList();
 
     connect(m_picker, &FilePicker::openSelected, this, &Backend::openUrl);
@@ -102,21 +103,28 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
         m_installLog += QString::fromUtf8(m_installer.readAll());
         const QStringList lines = m_installLog.split(QRegularExpression("[\r\n]"), Qt::SkipEmptyParts);
         if (!lines.isEmpty())
-            setProgress(-1, tr("Installing Demucs: %1").arg(lines.last().trimmed().left(80)));
+            setProgress(-1, tr("Installing %1: %2").arg(m_installName, lines.last().trimmed().left(80)));
     });
     connect(&m_installer, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             emit busyChanged();
-            setError(tr("uv could not be started to install Demucs."));
+            setError(tr("uv could not be started to install %1.").arg(m_installName));
         }
     });
     connect(&m_installer, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
-        m_separator->setEngine(Separator::findEngine());
+        const bool roformer = m_installName == QLatin1String("RoFormer");
+        if (roformer)
+            m_separator->setRoformer(Separator::findRoformer());
+        else
+            m_separator->setEngine(Separator::findEngine());
         emit busyChanged();
         emit engineChanged();
-        if (status != QProcess::NormalExit || code != 0 || !engineReady()) {
+        emit sixStemModelChanged();
+        if (status != QProcess::NormalExit || code != 0 || !(roformer ? roformerReady() : engineReady())) {
             const QStringList lines = m_installLog.split(QRegularExpression("[\r\n]"), Qt::SkipEmptyParts);
-            setError(tr("Installing Demucs failed: %1").arg(lines.mid(qMax(0, lines.size() - 3)).join('\n')));
+            setError(tr("Installing %1 failed: %2").arg(m_installName, lines.mid(qMax(0, lines.size() - 3)).join('\n')));
+        } else if (roformer) {
+            setNotice(tr("BS-RoFormer SW is ready. 6-stem splits use it now."));
         } else {
             setNotice(tr("Demucs is installed. Open a song to split it."));
         }
@@ -138,6 +146,17 @@ void Backend::setSixStems(bool six) {
     m_sixStems = six;
     QSettings().setValue("sixStems", six);
     emit sixStemsChanged();
+    if (m_askKind != AskNone)
+        emit askChanged();
+}
+
+void Backend::setUseRoformer(bool use) {
+    if (use == useRoformer())
+        return;
+    m_separator->setPreferRoformer(use);
+    QSettings().setValue("sixStemModel", use ? "roformer" : "demucs");
+    emit useRoformerChanged();
+    emit sixStemModelChanged();
     if (m_askKind != AskNone)
         emit askChanged();
 }
@@ -171,6 +190,19 @@ void Backend::resetStemsRoot() {
 
 bool Backend::askHasStems() const {
     return !m_ask.isEmpty() && Separator::isStemsFolder(m_separator->folderFor(m_ask, m_sixStems));
+}
+
+QString Backend::askModel() const {
+    if (!askHasStems())
+        return {};
+    return Separator::modelLabel(Separator::splitModel(m_separator->folderFor(m_ask, m_sixStems)));
+}
+
+bool Backend::askUpgrade() const {
+    if (!askHasStems())
+        return false;
+    const QString made = Separator::splitModel(m_separator->folderFor(m_ask, m_sixStems));
+    return m_separator->usesRoformer(m_sixStems) && made != Separator::roformerModel();
 }
 
 void Backend::setSource(const QString &song) {
@@ -247,7 +279,7 @@ void Backend::dismissAsk() {
 
 void Backend::refreshDependencies() {
     struct Tool {
-        QString name, path, purpose, install;
+        QString key, name, path, purpose, install;
         bool required;
         QString program;
         QStringList arguments;
@@ -255,18 +287,20 @@ void Backend::refreshDependencies() {
     };
     const QString uv = findUv();
     const QList<Tool> tools{
-        {"Demucs", Separator::findEngine(), tr("Splits songs into stems"), {}, true,
+        {"demucs", "Demucs", Separator::findEngine(), tr("Splits songs into stems"), {}, true,
          uv, {"tool", "list"}, R"(^demucs v(\S+))"},
-        {"ffmpeg", QStandardPaths::findExecutable("ffmpeg"), tr("Reads songs and plays stems"), "omarchy-pkg-add ffmpeg", true,
+        {"roformer", "RoFormer", Separator::findRoformer(), tr("Cleaner guitar and piano in 6-stem splits"), {}, false,
+         uv, {"tool", "list"}, R"(^audio-separator v(\S+))"},
+        {"ffmpeg", "ffmpeg", QStandardPaths::findExecutable("ffmpeg"), tr("Reads songs and plays stems"), "omarchy-pkg-add ffmpeg", true,
          QStandardPaths::findExecutable("ffmpeg"), {"-version"}, R"(^ffmpeg version (\S+))"},
-        {"uv", uv, tr("Installs Demucs"), "omarchy-pkg-add uv", false, uv, {"--version"}, R"(^uv (\S+))"},
-        {"yt-dlp", Downloader::findTool(), tr("Downloads songs from links"), "omarchy-pkg-add yt-dlp", false,
+        {"uv", "uv", uv, tr("Installs Demucs"), "omarchy-pkg-add uv", false, uv, {"--version"}, R"(^uv (\S+))"},
+        {"yt-dlp", "yt-dlp", Downloader::findTool(), tr("Downloads songs from links"), "omarchy-pkg-add yt-dlp", false,
          Downloader::findTool(), {"--version"}, R"(^(\S+))"},
     };
     m_dependencies.clear();
     for (int i = 0; i < tools.size(); ++i) {
         const Tool &tool = tools[i];
-        m_dependencies << QVariantMap{{"name", tool.name}, {"path", tool.path}, {"purpose", tool.purpose},
+        m_dependencies << QVariantMap{{"key", tool.key}, {"name", tool.name}, {"path", tool.path}, {"purpose", tool.purpose},
                                       {"install", tool.install}, {"required", tool.required},
                                       {"version", tool.program.isEmpty() && !tool.path.isEmpty() ? tr("installed") : QString()}};
         if (tool.path.isEmpty() || tool.program.isEmpty())
@@ -545,19 +579,44 @@ QStringList Backend::installArguments() {
             "--index", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match"};
 }
 
-void Backend::installEngine() {
-    if (busy() || engineReady())
-        return;
+QStringList Backend::roformerInstallArguments() {
+    return {"tool", "install", "--force", "audio-separator[cpu]==0.49.*", "--python", "3.12",
+            "--with", "audioread",
+            "--index", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match"};
+}
+
+void Backend::startInstall(const QString &name, const QStringList &arguments, const QString &status) {
     const QString uv = findUv();
     if (uv.isEmpty()) {
-        setError(tr("Installing Demucs needs uv. Install it with: omarchy-pkg-add uv"));
+        setError(tr("Installing %1 needs uv. Install it with: omarchy-pkg-add uv").arg(name));
         return;
     }
     setError({});
     m_installLog.clear();
-    setProgress(-1, tr("Installing Demucs (about 1 GB to download)…"));
-    m_installer.start(uv, installArguments());
+    m_installName = name;
+    setProgress(-1, status);
+    m_installer.start(uv, arguments);
     emit busyChanged();
+}
+
+void Backend::installEngine() {
+    if (busy() || engineReady())
+        return;
+    startInstall("Demucs", installArguments(), tr("Installing Demucs (about 1 GB to download)…"));
+}
+
+void Backend::installRoformer() {
+    if (busy() || roformerReady())
+        return;
+    startInstall("RoFormer", roformerInstallArguments(),
+                 tr("Installing BS-RoFormer SW (about 1 GB now, and a 700 MB model on the first split)…"));
+}
+
+void Backend::install(const QString &key) {
+    if (key == QLatin1String("roformer"))
+        installRoformer();
+    else if (key == QLatin1String("demucs"))
+        installEngine();
 }
 
 void Backend::exportMix() {

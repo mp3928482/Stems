@@ -18,6 +18,13 @@
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool engineReady READ engineReady NOTIFY engineChanged)
+    // audio-separator, which runs BS-RoFormer SW for cleaner 6-stem splits.
+    Q_PROPERTY(bool roformerReady READ roformerReady NOTIFY engineChanged)
+    // 6-stem splits use BS-RoFormer SW when it's installed, unless this is
+    // turned off in Settings (then Demucs, which is faster).
+    Q_PROPERTY(bool useRoformer READ useRoformer WRITE setUseRoformer NOTIFY useRoformerChanged)
+    // What a 6-stem split would run now: "BS-RoFormer SW" or "Demucs".
+    Q_PROPERTY(QString sixStemModel READ sixStemModel NOTIFY sixStemModelChanged)
     Q_PROPERTY(bool installing READ installing NOTIFY busyChanged)
     Q_PROPERTY(bool splitting READ splitting NOTIFY busyChanged)
     Q_PROPERTY(bool downloading READ downloading NOTIFY busyChanged)
@@ -40,6 +47,10 @@ class Backend : public QObject {
     Q_PROPERTY(QString askSong READ askSong NOTIFY askChanged)
     Q_PROPERTY(int askKind READ askKind NOTIFY askChanged)
     Q_PROPERTY(bool askHasStems READ askHasStems NOTIFY askChanged)
+    // The model those stems were made with, for people ("Demucs"), and
+    // whether splitting again now would use a better one.
+    Q_PROPERTY(QString askModel READ askModel NOTIFY askChanged)
+    Q_PROPERTY(bool askUpgrade READ askUpgrade NOTIFY askChanged)
     Q_PROPERTY(QString source READ source NOTIFY sourceChanged)
     Q_PROPERTY(QVariantList dependencies READ dependencies NOTIFY dependenciesChanged)
     // Stems folders opened lately, newest first: {folder, title, artist}.
@@ -57,6 +68,10 @@ public:
     ~Backend() override;
 
     bool engineReady() const { return !m_separator->engine().isEmpty(); }
+    bool roformerReady() const { return !m_separator->roformer().isEmpty(); }
+    bool useRoformer() const { return m_separator->preferRoformer(); }
+    void setUseRoformer(bool use);
+    QString sixStemModel() const { return Separator::modelLabel(m_separator->modelFor(true)); }
     bool installing() const { return m_installer.state() != QProcess::NotRunning; }
     bool splitting() const { return m_separator->running(); }
     bool downloading() const { return m_downloader->running(); }
@@ -75,6 +90,8 @@ public:
     QString askSong() const { return QFileInfo(m_ask).completeBaseName(); }
     int askKind() const { return m_askKind; }
     bool askHasStems() const;
+    QString askModel() const;
+    bool askUpgrade() const;
     QVariantList dependencies() const { return m_dependencies; }
     QVariantList recent() const;
     static constexpr int maxRecent = 10;
@@ -112,6 +129,10 @@ public:
     Q_INVOKABLE void replaceWithPending();
     Q_INVOKABLE void keepCurrent();
     Q_INVOKABLE void installEngine();
+    // Installs audio-separator, for BS-RoFormer SW.
+    Q_INVOKABLE void installRoformer();
+    // Installs a program from the Settings list by its key: "demucs" or "roformer".
+    Q_INVOKABLE void install(const QString &key);
     Q_INVOKABLE void exportMix();
     Q_INVOKABLE void showFolder();
     Q_INVOKABLE void dismissError() { setError({}); }
@@ -124,6 +145,10 @@ public:
     // The command that installs Demucs with CPU-only PyTorch through uv.
     // torchaudio 2.9 dropped the audio writer Demucs uses, hence the pins.
     static QStringList installArguments();
+    // The command that installs audio-separator with CPU-only PyTorch. It is
+    // pinned to the release Stems was tested with; audioread is a dependency
+    // its newer librosa no longer brings along.
+    static QStringList roformerInstallArguments();
     static QString findUv();
 
 signals:
@@ -134,6 +159,8 @@ signals:
     void noticeChanged();
     void pendingChanged();
     void sixStemsChanged();
+    void useRoformerChanged();
+    void sixStemModelChanged();
     void stemsRootChanged();
     void askChanged();
     void sourceChanged();
@@ -160,6 +187,9 @@ private:
     Mixer m_mixer;
     QProcess m_installer;
     QString m_installLog;
+    // What the installer is installing: "Demucs" or "RoFormer".
+    QString m_installName;
+    void startInstall(const QString &name, const QStringList &arguments, const QString &status);
     double m_progress = -1;
     QString m_status;
     QString m_song;

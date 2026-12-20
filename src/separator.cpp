@@ -3,22 +3,28 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
-Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *parent)
+Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *parent, const QString &roformer)
     : QObject(parent),
       m_root(stemsRoot.isEmpty() ? defaultRoot() : stemsRoot),
-      m_engine(demucs.isEmpty() ? findEngine() : demucs) {
+      m_engine(demucs.isEmpty() ? findEngine() : demucs),
+      m_roformer(!roformer.isEmpty() ? roformer : demucs.isEmpty() ? findRoformer() : QString()) {
     m_process.setProcessChannelMode(QProcess::MergedChannels);
     connect(&m_process, &QProcess::readyRead, this, &Separator::handleOutput);
     connect(&m_process, &QProcess::finished, this, &Separator::handleFinished);
     connect(&m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             m_work.reset();
-            emit failed(tr("Demucs could not be started (%1).").arg(m_engine));
+            emit failed(m_model == roformerModel()
+                            ? tr("audio-separator could not be started (%1).").arg(m_roformer)
+                            : tr("Demucs could not be started (%1).").arg(m_engine));
         }
     });
 }
@@ -38,6 +44,52 @@ QString Separator::findEngine() {
     if (!found.isEmpty())
         return found;
     return QStandardPaths::findExecutable("demucs", {QDir::homePath() + "/.local/bin"});
+}
+
+QString Separator::findRoformer() {
+    const QString found = QStandardPaths::findExecutable("audio-separator");
+    if (!found.isEmpty())
+        return found;
+    return QStandardPaths::findExecutable("audio-separator", {QDir::homePath() + "/.local/bin"});
+}
+
+QString Separator::roformerModelDir() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/stems/models";
+}
+
+QStringList Separator::roformerArguments(const QString &input, const QString &outputDir, const QString &modelDir) {
+    // audio-separator names its stems Vocals, Drums and so on; these names
+    // make it write vocals.wav, drums.wav and the rest, like Demucs.
+    QJsonObject names;
+    for (const auto &stem : knownStems()) {
+        QString title = stem;
+        title[0] = title[0].toUpper();
+        names.insert(title, stem);
+    }
+    return {"--model_filename", roformerModel() + ".ckpt", "--model_file_dir", modelDir,
+            "--output_dir", outputDir, "--output_format", "WAV",
+            "--custom_output_names", QString::fromUtf8(QJsonDocument(names).toJson(QJsonDocument::Compact)),
+            QFileInfo(input).absoluteFilePath()};
+}
+
+QString Separator::modelLabel(const QString &model) {
+    if (model == roformerModel())
+        return QStringLiteral("BS-RoFormer SW");
+    if (model.startsWith("htdemucs"))
+        return QStringLiteral("Demucs");
+    return model;
+}
+
+QString Separator::splitModel(const QString &folder) {
+    if (!isStemsFolder(folder))
+        return {};
+    QFile file(QDir(folder).filePath("split.json"));
+    if (file.open(QIODevice::ReadOnly)) {
+        const QString recorded = QJsonDocument::fromJson(file.readAll()).object().value("model").toString();
+        if (!recorded.isEmpty())
+            return recorded;
+    }
+    return model(QFileInfo(folder).fileName().endsWith(" (6 stems)"));
 }
 
 QString Separator::defaultRoot() {
@@ -139,7 +191,8 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
         QMetaObject::invokeMethod(this, [this, target] { emit finished(target); }, Qt::QueuedConnection);
         return;
     }
-    if (m_engine.isEmpty()) {
+    const bool roformer = usesRoformer(sixStems);
+    if (!roformer && m_engine.isEmpty()) {
         QMetaObject::invokeMethod(this, [this] { emit failed(tr("Demucs, the stem separation engine, isn't installed.")); },
                                   Qt::QueuedConnection);
         return;
@@ -163,7 +216,10 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
 
     m_target = target;
     m_replace = replace;
-    m_model = model(sixStems);
+    m_model = modelFor(sixStems);
+    // The line each program prints once the model is loaded (or downloaded)
+    // and the split itself begins.
+    m_marker = roformer ? QStringLiteral("Starting separation process") : QStringLiteral("Separating track");
     m_log.clear();
     m_cancelled = false;
     m_separating = false;
@@ -171,6 +227,13 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
     m_barIndex = 0;
     m_lastPercent = 0;
     emit progress(-1, tr("Loading the model…"));
+    if (roformer) {
+        const QString output = QDir(m_work->path()).filePath(m_model);
+        QDir().mkpath(output);
+        QDir().mkpath(roformerModelDir());
+        m_process.start(m_roformer, roformerArguments(input, output, roformerModelDir()));
+        return;
+    }
     m_process.start(m_engine, {"-d", "cpu", "-n", m_model, "-o", m_work->path(),
                                "--filename", "{stem}.{ext}", QFileInfo(input).absoluteFilePath()});
 }
@@ -182,6 +245,11 @@ void Separator::cancel() {
     m_process.kill();
 }
 
+QString Separator::splittingStatus() const {
+    // BS-RoFormer is the slow one, so it says which model is at work.
+    return m_model == roformerModel() ? tr("Splitting with %1…").arg(modelLabel(m_model)) : tr("Splitting…");
+}
+
 void Separator::handleOutput() {
     const QString chunk = QString::fromUtf8(m_process.readAll());
     m_log += chunk;
@@ -190,7 +258,7 @@ void Separator::handleOutput() {
 
     if (!m_separating) {
         // Bars before this line belong to the model download, not the split.
-        const int at = chunk.indexOf("Separating track");
+        const int at = chunk.indexOf(m_marker);
         if (at < 0) {
             if (chunk.contains("Downloading") || chunk.contains("%|"))
                 emit progress(-1, tr("Downloading the model…"));
@@ -198,12 +266,12 @@ void Separator::handleOutput() {
         }
         m_separating = true;
         const double fraction = parseProgress(chunk.mid(at), &m_bars, &m_barIndex, &m_lastPercent);
-        emit progress(qMax(0.0, fraction), tr("Splitting…"));
+        emit progress(qMax(0.0, fraction), splittingStatus());
         return;
     }
     const double fraction = parseProgress(chunk, &m_bars, &m_barIndex, &m_lastPercent);
     if (fraction >= 0)
-        emit progress(fraction, tr("Splitting…"));
+        emit progress(fraction, splittingStatus());
 }
 
 void Separator::handleFinished(int code, QProcess::ExitStatus status) {
@@ -218,10 +286,13 @@ void Separator::handleFinished(int code, QProcess::ExitStatus status) {
         m_work.reset();
         // The last lines Demucs printed say what went wrong.
         QStringList lines = m_log.split(QRegularExpression("[\r\n]"), Qt::SkipEmptyParts);
-        lines.removeIf([](const QString &line) { return line.contains("%|") || line.contains("Warning"); });
+        lines.removeIf([](const QString &line) {
+            return line.contains("%|") || line.contains("Warning") || line.contains(" - INFO - ");
+        });
         const QString detail = lines.mid(qMax(0, lines.size() - 3)).join('\n').trimmed();
-        emit failed(detail.isEmpty() ? tr("Demucs stopped without writing any stems.")
-                                     : tr("Demucs failed: %1").arg(detail));
+        const QString name = modelLabel(m_model);
+        emit failed(detail.isEmpty() ? tr("%1 stopped without writing any stems.").arg(name)
+                                     : tr("%1 failed: %2").arg(name, detail));
         return;
     }
     const bool moved = m_replace && isStemsFolder(m_target)
@@ -241,6 +312,13 @@ void Separator::handleFinished(int code, QProcess::ExitStatus status) {
         return;
     }
     m_work.reset();
+    // Which model made these stems, so an older Demucs split can be told
+    // from a BS-RoFormer one. Not having it only costs that.
+    QSaveFile record(QDir(m_target).filePath("split.json"));
+    if (record.open(QIODevice::WriteOnly)) {
+        record.write(QJsonDocument(QJsonObject{{"model", m_model}}).toJson());
+        record.commit();
+    }
     emit progress(1, tr("Done"));
     emit finished(m_target);
 }

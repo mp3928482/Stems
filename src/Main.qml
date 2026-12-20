@@ -226,7 +226,7 @@ ApplicationWindow {
                                 onClicked: backend.switchStems(modelData)
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 600
-                                ToolTip.text: modelData ? qsTr("Vocals, drums, bass, guitar, piano, other")
+                                ToolTip.text: modelData ? qsTr("Vocals, drums, bass, guitar, piano, other") + " · " + backend.sixStemModel
                                                         : qsTr("Vocals, drums, bass, other")
                             }
                         }
@@ -1009,6 +1009,15 @@ ApplicationWindow {
                     : askDialog.has ? qsTr("Open the stems you have, or split it again. Splitting again replaces them.")
                                     : qsTr("Vocals, drums, bass and other, or add guitar and piano with 6 stems.")
             }
+            Label {
+                objectName: "askUpgrade"
+                Layout.fillWidth: true
+                visible: askDialog.choosing && backend.askUpgrade
+                wrapMode: Label.Wrap
+                color: theme.accent
+                text: qsTr("These stems were made with %1. Split again for cleaner guitar and piano with %2.")
+                      .arg(backend.askModel).arg(backend.sixStemModel)
+            }
         }
         footer: DialogButtonBox {
             background: null
@@ -1075,6 +1084,35 @@ ApplicationWindow {
                     flat: true
                     visible: backend.customStemsRoot
                     onClicked: backend.resetStemsRoot()
+                }
+            }
+
+            Label {
+                Layout.topMargin: 12
+                text: qsTr("6-stem model")
+                font.weight: Font.DemiBold
+            }
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Label.Wrap
+                color: win.dim
+                text: backend.roformerReady
+                      ? qsTr("BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.")
+                      : qsTr("Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.")
+            }
+            Row {
+                objectName: "sixStemModelRow"
+                spacing: 6
+                Repeater {
+                    model: [true, false]
+                    delegate: ChipButton {
+                        required property bool modelData
+                        enabled: !modelData || backend.roformerReady
+                        active: modelData ? backend.useRoformer && backend.roformerReady
+                                          : !backend.useRoformer || !backend.roformerReady
+                        text: modelData ? "BS-RoFormer SW" : "Demucs"
+                        onClicked: backend.useRoformer = modelData
+                    }
                 }
             }
 
@@ -1150,7 +1188,7 @@ ApplicationWindow {
                         text: qsTr("Install")
                         flat: true
                         enabled: !backend.busy
-                        onClicked: backend.installEngine()
+                        onClicked: backend.install(modelData.key)
                     }
                     Label {
                         visible: !found && modelData.install.length > 0
