@@ -575,6 +575,47 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QCOMPARE(tones.bpm(), 0.0);
     }
 
+    void mixerMarksBarsFromTheFirstNote()
+    {
+        QTemporaryDir dir;
+        QDir().mkpath(dir.filePath("song"));
+        // Drums from half a second in, and a stem that stays silent.
+        writeWav(dir.filePath("song/drums.wav"), drumLoop(120, 12, 0.5));
+        writeWav(dir.filePath("song/bass.wav"), std::vector<qint16>(size_t(12 * Mixer::SampleRate * 2), 0));
+        Mixer mixer;
+        QVERIFY(loadTones(dir, mixer, true));
+        const QVariantList beats = mixer.beatTimes();
+        QCOMPARE(beats.size(), qsizetype(mixer.beats().size()));
+        QVERIFY(beats.size() > 15);
+        const int downbeat = mixer.downbeat();
+        QVERIFY(downbeat >= 0 && downbeat < 4);
+        // A bar line falls on the first note.
+        bool onFirstNote = false;
+        for (qsizetype i = downbeat; i < beats.size(); i += 4)
+            onFirstNote = onFirstNote || std::abs(beats[i].toDouble() - 0.5) < 0.05;
+        QVERIFY2(onFirstNote, qPrintable(QString("downbeat %1, first beat %2").arg(downbeat).arg(beats[0].toDouble())));
+    }
+
+    void mixerDrawsPeaksAndLoudness()
+    {
+        QTemporaryDir dir;
+        Mixer mixer;
+        QVERIFY(loadTones(dir, mixer));
+        const QModelIndex row = mixer.index(0);
+        const QVariantList peaks = mixer.data(row, Mixer::PeaksRole).toList();
+        const QVariantList loudness = mixer.data(row, Mixer::LoudnessRole).toList();
+        // One slice every 10 ms of the one-second tones.
+        QCOMPARE(peaks.size(), qsizetype(Mixer::PeaksPerSecond));
+        QCOMPARE(loudness.size(), peaks.size());
+        QVERIFY(mixer.roleNames().values().contains("loudness"));
+        // A sine's RMS is its peak over √2; both are drawn through a square root.
+        const double peak = peaks[50].toDouble(), level = loudness[50].toDouble();
+        QVERIFY2(peak > 0.1, qPrintable(QString::number(peak)));
+        QVERIFY2(std::abs(level / peak - std::pow(0.5, 0.25)) < 0.03, qPrintable(QString::number(level / peak)));
+        for (qsizetype i = 0; i < peaks.size(); ++i)
+            QVERIFY(loudness[i].toDouble() <= peaks[i].toDouble() + 1e-9);
+    }
+
     void structureFindsTheSections()
     {
         std::vector<std::vector<qint16>> stems;

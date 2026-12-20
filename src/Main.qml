@@ -21,6 +21,90 @@ ApplicationWindow {
     readonly property color line: "#26262b"
     readonly property color dim: "#8a8a93"
     property bool helpVisible: false
+
+    // The stretch of the song the waveforms and the sections show: the
+    // whole song, unless zoomed in to viewLength seconds from viewStart.
+    property real viewStart: 0
+    property real viewLength: 0
+    readonly property real viewSpan: viewLength > 0 ? viewLength : Math.max(0.01, mixer.duration)
+    readonly property bool zoomed: viewLength > 0
+    // Closest zoom: two seconds across the window, about a bar at 120 BPM.
+    readonly property real minView: 2
+
+    function timeToX(seconds, width) { return (seconds - viewStart) / viewSpan * width }
+    function xToTime(x, width) { return viewStart + x / Math.max(1, width) * viewSpan }
+
+    function setView(start, length) {
+        const duration = mixer.duration
+        if (duration <= 0 || length <= 0 || length >= duration) {
+            viewStart = 0
+            viewLength = 0
+            return
+        }
+        length = Math.max(minView, length)
+        viewLength = length
+        viewStart = Math.max(0, Math.min(duration - length, start))
+    }
+
+    // Zooms by factor (below 1 is closer) around a moment in the song: the
+    // playhead, unless one is given, and only while it's in view.
+    function zoomBy(factor, around) {
+        let at = around === undefined ? mixer.position : around
+        if (at < viewStart || at > viewStart + viewSpan)
+            at = viewStart + viewSpan / 2
+        const fraction = (at - viewStart) / viewSpan
+        const length = viewSpan * factor
+        setView(at - fraction * length, length)
+    }
+
+    function panBy(seconds) {
+        if (zoomed)
+            setView(viewStart + seconds, viewLength)
+    }
+
+    // Z: in to the section that's playing, or back out to the whole song.
+    function zoomToSection() {
+        if (zoomed) {
+            setView(0, 0)
+            return
+        }
+        const list = mixer.sections
+        for (let i = 0; i < list.length; ++i) {
+            if (mixer.position >= list[i].start && mixer.position < list[i].end) {
+                setView(list[i].start, list[i].end - list[i].start)
+                return
+            }
+        }
+        zoomBy(0.125)
+    }
+
+    // A new song starts with the whole of it in view.
+    Connections {
+        target: mixer
+        function onLoadedChanged() { win.setView(0, 0) }
+        // Zoomed in, the view pages along with the playhead.
+        function onPositionChanged() {
+            if (!win.zoomed)
+                return
+            const at = mixer.position
+            if (at < win.viewStart || at > win.viewStart + win.viewSpan)
+                win.setView(at - win.viewSpan * 0.1, win.viewLength)
+        }
+    }
+
+    // Fixed hues, one per stem, so the guitar is the same orange in every
+    // song and every theme.
+    function stemColor(name) {
+        switch (name) {
+        case "vocals": return "#ef6f9a"
+        case "drums": return "#e8c547"
+        case "bass": return "#4f9cf0"
+        case "guitar": return "#f2763a"
+        case "piano": return "#3fc6b4"
+        case "other": return "#a98bf0"
+        }
+        return theme.accent
+    }
     // How many recent songs fit on the start screen, up to 9.
     property int recentShown: 0
 
@@ -143,6 +227,10 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+Left"; context: Qt.ApplicationShortcut; onActivated: mixer.previousSection() }
     Shortcut { sequence: "Ctrl+Right"; context: Qt.ApplicationShortcut; onActivated: mixer.nextSection() }
     Shortcut { sequence: "Home"; context: Qt.ApplicationShortcut; onActivated: mixer.toStart() }
+    Shortcut { sequences: ["Ctrl+=", "Ctrl++"]; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: win.zoomBy(0.5) }
+    Shortcut { sequence: "Ctrl+-"; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: win.zoomBy(2) }
+    Shortcut { sequence: "Ctrl+0"; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: win.setView(0, 0) }
+    Shortcut { sequence: "Z"; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: win.zoomToSection() }
     Shortcut { sequence: "B"; context: Qt.ApplicationShortcut; autoRepeat: false; onActivated: mixer.tap() }
     Shortcut { sequence: "Shift+B"; context: Qt.ApplicationShortcut; onActivated: mixer.clearTap() }
     Shortcut { sequence: "C"; context: Qt.ApplicationShortcut; onActivated: mixer.toggleCountIn() }
@@ -550,6 +638,7 @@ ApplicationWindow {
                     anchors.topMargin: 12
                     height: 26
                     visible: mixer.loaded
+                    clip: true
 
                     Label {
                         anchors.verticalCenter: parent.verticalCenter
@@ -567,8 +656,8 @@ ApplicationWindow {
                             required property int index
                             readonly property bool current: mixer.position >= modelData.start && mixer.position < modelData.end
                             readonly property color hue: win.sectionColor(modelData.kind)
-                            x: modelData.start / Math.max(0.01, mixer.duration) * sectionStrip.width
-                            width: Math.max(2, (modelData.end - modelData.start) / Math.max(0.01, mixer.duration) * sectionStrip.width - 2)
+                            x: win.timeToX(modelData.start, sectionStrip.width)
+                            width: Math.max(2, (modelData.end - modelData.start) / win.viewSpan * sectionStrip.width - 2)
                             height: sectionStrip.height
                             radius: Math.min(4, theme.radius)
                             color: Qt.rgba(hue.r, hue.g, hue.b, current ? 0.5 : sectionHover.hovered ? 0.36 : 0.24)
@@ -577,7 +666,9 @@ ApplicationWindow {
 
                             Label {
                                 anchors.fill: parent
-                                anchors.leftMargin: 6
+                                // Zoomed in, a section that began off to the
+                                // left keeps its name in view.
+                                anchors.leftMargin: Math.max(6, 6 - section.x)
                                 anchors.rightMargin: 4
                                 verticalAlignment: Text.AlignVCenter
                                 text: win.sectionName(section.index)
@@ -587,10 +678,13 @@ ApplicationWindow {
                                 color: "#e6e6ea"
                             }
                             HoverHandler { id: sectionHover; cursorShape: Qt.PointingHandCursor }
-                            TapHandler { onTapped: mixer.jumpTo(section.modelData.start) }
+                            TapHandler {
+                                onTapped: mixer.jumpTo(section.modelData.start)
+                                onDoubleTapped: win.setView(section.modelData.start, section.modelData.end - section.modelData.start)
+                            }
                             ToolTip.visible: sectionHover.hovered
                             ToolTip.delay: 400
-                            ToolTip.text: qsTr("%1, %2 – %3. Click to play from here (Ctrl+← →).")
+                            ToolTip.text: qsTr("%1, %2 – %3. Click to play from here (Ctrl+← →), double-click to zoom in on it (Z).")
                                               .arg(win.sectionName(section.index))
                                               .arg(win.clock(section.modelData.start))
                                               .arg(win.clock(section.modelData.end))
@@ -740,6 +834,59 @@ ApplicationWindow {
                         to: Math.max(0.01, mixer.duration)
                         value: pressed ? value : mixer.position
                         onMoved: mixer.seek(value)
+
+                        // The whole song at a glance: its sections in their
+                        // colours, what's still to come dimmed, and a frame
+                        // around the part the waveforms show when zoomed.
+                        background: Item {
+                            x: scrubber.leftPadding
+                            y: scrubber.topPadding + scrubber.availableHeight / 2 - height / 2
+                            width: scrubber.availableWidth
+                            height: 6
+                            implicitWidth: 200
+                            implicitHeight: 6
+
+                            Rectangle {
+                                anchors.fill: parent
+                                radius: 3
+                                color: "#3a3a42"
+                            }
+                            Rectangle {
+                                width: scrubber.visualPosition * parent.width
+                                height: parent.height
+                                radius: 3
+                                color: theme.accent
+                            }
+                            Repeater {
+                                model: mixer.sections
+                                delegate: Rectangle {
+                                    required property var modelData
+                                    readonly property color hue: win.sectionColor(modelData.kind)
+                                    x: modelData.start / Math.max(0.01, mixer.duration) * parent.width
+                                    width: Math.max(1, (modelData.end - modelData.start) / Math.max(0.01, mixer.duration) * parent.width - 1)
+                                    height: parent.height
+                                    color: hue
+                                }
+                            }
+                            Rectangle {
+                                x: scrubber.visualPosition * parent.width
+                                width: parent.width - x
+                                height: parent.height
+                                color: "#0e0e10"
+                                opacity: 0.55
+                            }
+                            Rectangle {
+                                visible: win.zoomed
+                                x: win.viewStart / Math.max(0.01, mixer.duration) * parent.width - 2
+                                y: -5
+                                width: Math.max(4, win.viewSpan / Math.max(0.01, mixer.duration) * parent.width) + 4
+                                height: parent.height + 10
+                                radius: 3
+                                color: "transparent"
+                                border.width: 1.5
+                                border.color: "#e6e6ea"
+                            }
+                        }
                     }
 
                     Label {

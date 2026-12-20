@@ -194,13 +194,14 @@ QVariant Mixer::data(const QModelIndex &index, int role) const {
     case VolumeRole: return track.volume;
     case AudibleRole: return targetGains()[index.row()] > 0;
     case PeaksRole: return track.peaks;
+    case LoudnessRole: return track.loudness;
     }
     return {};
 }
 
 QHash<int, QByteArray> Mixer::roleNames() const {
     return {{NameRole, "name"}, {MutedRole, "muted"}, {SoloedRole, "soloed"},
-            {VolumeRole, "volume"}, {AudibleRole, "audible"}, {PeaksRole, "peaks"}};
+            {VolumeRole, "volume"}, {AudibleRole, "audible"}, {PeaksRole, "peaks"}, {LoudnessRole, "loudness"}};
 }
 
 void Mixer::setSelected(int row) {
@@ -313,15 +314,25 @@ void Mixer::finishLoad() {
         const qint64 count = track.pcm.size() / BytesPerFrame;
         frames = qMax(frames, count);
         const auto *pcm = reinterpret_cast<const qint16 *>(track.pcm.constData());
-        const qint64 perBin = qMax<qint64>(1, (count + PeakBins - 1) / PeakBins);
+        const qint64 perBin = SampleRate / PeaksPerSecond;
         track.peaks.clear();
+        track.loudness.clear();
+        track.peaks.reserve(count / perBin + 1);
+        track.loudness.reserve(count / perBin + 1);
         for (qint64 bin = 0; bin * perBin < count; ++bin) {
             int peak = 0;
+            double sum = 0;
+            const qint64 begin = bin * perBin * Channels;
             const qint64 end = qMin(count, (bin + 1) * perBin) * Channels;
-            for (qint64 s = bin * perBin * Channels; s < end; ++s)
-                peak = qMax(peak, std::abs(int(pcm[s])));
+            for (qint64 s = begin; s < end; ++s) {
+                const int v = pcm[s];
+                peak = qMax(peak, std::abs(v));
+                sum += double(v) * v;
+            }
+            const double rms = std::sqrt(sum / double(qMax<qint64>(1, end - begin))) / 32768.0;
             // A square root lifts quiet passages enough to see.
             track.peaks.append(std::sqrt(peak / 32768.0));
+            track.loudness.append(std::sqrt(rms));
         }
     }
 
@@ -700,6 +711,25 @@ void Mixer::setCountInBeats(int beats) {
         return;
     m_countInBeats = beats;
     emit countInChanged();
+}
+
+QVariantList Mixer::beatTimes() const {
+    QVariantList list;
+    for (const double beat : beats())
+        list.append(beat);
+    return list;
+}
+
+int Mixer::downbeat() const {
+    const std::vector<double> grid = beats();
+    if (grid.empty() || m_firstSound < 0)
+        return 0;
+    // The song's first note is the first downbeat, as it is for the count-in.
+    const auto after = std::lower_bound(grid.begin(), grid.end(), m_firstSound);
+    size_t nearest = size_t(after - grid.begin());
+    if (nearest >= grid.size() || (nearest > 0 && m_firstSound - grid[nearest - 1] < grid[nearest] - m_firstSound))
+        nearest = nearest > 0 ? nearest - 1 : 0;
+    return int(nearest % 4);
 }
 
 std::vector<double> Mixer::beats() const {

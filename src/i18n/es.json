@@ -183,12 +183,16 @@
   "%1 %2": "%1 %2",
   "Finding the verses and choruses…": "Buscando estrofas y estribillos…",
   "No sections found": "No se encontraron secciones",
-  "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Haz clic para reproducir desde aquí (Ctrl+← →).",
+  "%1, %2 – %3. Click to play from here (Ctrl+← →), double-click to zoom in on it (Z).": "%1, %2 – %3. Haz clic para reproducir desde aquí (Ctrl+← →) y doble clic para acercarte (Z).",
   "Previous or next section": "Sección anterior o siguiente",
   "Recent": "Recientes",
   "Open a song you had open lately (R)": "Abrir una canción que abriste hace poco (R)",
   "Clear the list": "Vaciar la lista",
   "%1 isn't there any more, so it's off the recent list.": "%1 ya no existe, así que se quitó de la lista de recientes.",
   "Open a recent song": "Abrir una canción reciente",
-  "Open a recent song (on the start screen)": "Abrir una canción reciente (en la pantalla de inicio)"
+  "Open a recent song (on the start screen)": "Abrir una canción reciente (en la pantalla de inicio)",
+  "Zoom the waveforms in or out": "Acercar o alejar las formas de onda",
+  "Zoom or scroll the waveforms": "Hacer zoom o desplazar las formas de onda",
+  "Zoom in on the section playing, or back out": "Acercarse a la sección que suena, o volver a alejarse",
+  "Show the whole song": "Mostrar toda la canción"
 }
