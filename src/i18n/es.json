@@ -183,7 +183,6 @@
   "%1 %2": "%1 %2",
   "Finding the verses and choruses…": "Buscando estrofas y estribillos…",
   "No sections found": "No se encontraron secciones",
-  "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Haz clic para reproducir desde aquí (Ctrl+← →).",
   "Previous or next section": "Sección anterior o siguiente",
   "Recent": "Recientes",
   "Open a song you had open lately (R)": "Abrir una canción que abriste hace poco (R)",
@@ -199,5 +198,10 @@
   "6-stem model": "Modelo para 6 pistas",
   "BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.": "BS-RoFormer SW separa la guitarra y el piano con mucha más limpieza, pero separar tarda unas tres veces lo que dura la canción. Demucs es más rápido. Las canciones ya separadas conservan sus pistas hasta que las vuelvas a separar.",
   "Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.": "Instala RoFormer en Dependencias para obtener pistas de guitarra y piano mucho más limpias. Hasta entonces, las separaciones en 6 pistas usan Demucs.",
-  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Estas pistas se hicieron con %1. Vuelve a separar para obtener guitarra y piano más limpios con %2."
+  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Estas pistas se hicieron con %1. Vuelve a separar para obtener guitarra y piano más limpios con %2.",
+  "%1, %2 – %3. Click to play from here (Ctrl+← →), double-click to zoom in on it (Z).": "%1, %2 – %3. Haz clic para reproducir desde aquí (Ctrl+← →) y doble clic para acercarte (Z).",
+  "Zoom the waveforms in or out": "Acercar o alejar las formas de onda",
+  "Zoom or scroll the waveforms": "Hacer zoom o desplazar las formas de onda",
+  "Zoom in on the section playing, or back out": "Acercarse a la sección que suena, o volver a alejarse",
+  "Show the whole song": "Mostrar toda la canción"
 }

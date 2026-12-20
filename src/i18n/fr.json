@@ -183,7 +183,6 @@
   "%1 %2": "%1 %2",
   "Finding the verses and choruses…": "Recherche des couplets et refrains…",
   "No sections found": "Aucune section trouvée",
-  "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Cliquez pour lire à partir d'ici (Ctrl+← →).",
   "Previous or next section": "Section précédente ou suivante",
   "Recent": "Récents",
   "Open a song you had open lately (R)": "Ouvrir un morceau ouvert récemment (R)",
@@ -199,5 +198,10 @@
   "6-stem model": "Modèle pour 6 pistes",
   "BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.": "BS-RoFormer SW sépare la guitare et le piano bien plus proprement, mais une séparation prend environ trois fois la durée du morceau. Demucs est plus rapide. Les morceaux déjà séparés gardent leurs pistes jusqu'à ce que tu les sépares à nouveau.",
   "Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.": "Installe RoFormer dans Dépendances pour des pistes de guitare et de piano bien plus nettes. En attendant, les séparations en 6 pistes utilisent Demucs.",
-  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Ces pistes ont été faites avec %1. Sépare à nouveau pour une guitare et un piano plus nets avec %2."
+  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Ces pistes ont été faites avec %1. Sépare à nouveau pour une guitare et un piano plus nets avec %2.",
+  "%1, %2 – %3. Click to play from here (Ctrl+← →), double-click to zoom in on it (Z).": "%1, %2 – %3. Cliquez pour lire à partir d'ici (Ctrl+← →), double-cliquez pour zoomer dessus (Z).",
+  "Zoom the waveforms in or out": "Zoomer ou dézoomer les formes d'onde",
+  "Zoom or scroll the waveforms": "Zoomer ou faire défiler les formes d'onde",
+  "Zoom in on the section playing, or back out": "Zoomer sur la section en cours, ou revenir",
+  "Show the whole song": "Afficher tout le morceau"
 }

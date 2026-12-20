@@ -183,7 +183,6 @@
   "%1 %2": "%1 %2",
   "Finding the verses and choruses…": "A procurar versos e refrões…",
   "No sections found": "Nenhuma secção encontrada",
-  "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Clique para tocar a partir daqui (Ctrl+← →).",
   "Previous or next section": "Secção anterior ou seguinte",
   "Recent": "Recentes",
   "Open a song you had open lately (R)": "Abrir uma música aberta recentemente (R)",
@@ -199,5 +198,10 @@
   "6-stem model": "Modelo para 6 faixas",
   "BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.": "O BS-RoFormer SW separa guitarra e piano com muito mais limpeza, mas a separação leva cerca de três vezes a duração da música. O Demucs é mais rápido. As músicas já separadas mantêm suas faixas até você separá-las de novo.",
   "Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.": "Instale o RoFormer em Dependências para faixas de guitarra e piano muito mais limpas. Até lá, as separações em 6 faixas usam o Demucs.",
-  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Estas faixas foram feitas com %1. Separe de novo para guitarra e piano mais limpos com %2."
+  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Estas faixas foram feitas com %1. Separe de novo para guitarra e piano mais limpos com %2.",
+  "%1, %2 – %3. Click to play from here (Ctrl+← →), double-click to zoom in on it (Z).": "%1, %2 – %3. Clique para tocar a partir daqui (Ctrl+← →) e clique duas vezes para ampliar (Z).",
+  "Zoom the waveforms in or out": "Aproximar ou afastar as formas de onda",
+  "Zoom or scroll the waveforms": "Ampliar ou rolar as formas de onda",
+  "Zoom in on the section playing, or back out": "Ampliar a seção que está tocando, ou voltar",
+  "Show the whole song": "Mostrar a música inteira"
 }

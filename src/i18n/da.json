@@ -181,7 +181,6 @@
   "%1 %2": "%1 %2",
   "Finding the verses and choruses…": "Finder vers og omkvæd…",
   "No sections found": "Ingen afsnit fundet",
-  "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Klik for at spille herfra (Ctrl+← →).",
   "Previous or next section": "Forrige eller næste afsnit",
   "Recent": "Seneste",
   "Open a song you had open lately (R)": "Åbn en sang, du havde åben for nylig (R)",
@@ -197,5 +196,10 @@
   "6-stem model": "Model til 6 spor",
   "BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.": "BS-RoFormer SW adskiller guitar og klaver langt renere, men en opdeling tager omkring tre gange så lang tid som sangen. Demucs er hurtigere. Sange, der er delt før, beholder deres spor, indtil du deler dem igen.",
   "Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.": "Installér RoFormer under Afhængigheder for meget renere guitar- og klaverspor. Indtil da bruger opdelinger i 6 spor Demucs.",
-  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Disse spor er lavet med %1. Del igen for renere guitar og klaver med %2."
+  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Disse spor er lavet med %1. Del igen for renere guitar og klaver med %2.",
+  "%1, %2 – %3. Click to play from here (Ctrl+← →), double-click to zoom in on it (Z).": "%1, %2 – %3. Klik for at spille herfra (Ctrl+← →), dobbeltklik for at zoome ind på den (Z).",
+  "Zoom the waveforms in or out": "Zoom ind eller ud på bølgeformerne",
+  "Zoom or scroll the waveforms": "Zoom eller rul i bølgeformerne",
+  "Zoom in on the section playing, or back out": "Zoom ind på den del, der spiller, eller ud igen",
+  "Show the whole song": "Vis hele sangen"
 }

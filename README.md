@@ -54,6 +54,19 @@ the verses and choruses from the intro, solos and outro. It takes about a
 second, in the background, after a song opens. The names are a best guess:
 a verse and chorus over the same chords can read as one section.
 
+Each stem has its own colour (guitar orange, bass blue, vocals pink and so
+on), and its waveform shows two layers: the peaks, faint, and the loudness,
+solid, so a strum or a picked note stands out. Behind the waveforms run the
+song's sections in their colours and a line on every beat, stronger on every
+bar, from the tempo Stems found (or the one you tapped). The play bar shows
+the sections too.
+
+Zoom in to work out a riff: `Ctrl+=` and `Ctrl+-`, or `Ctrl` and the mouse
+wheel over a waveform, zoom around the playhead or the pointer;
+`Shift`+wheel scrolls. Double-click a section, or press `Z`, to fill the
+window with it; `Z` again or `Ctrl+0` shows the whole song. Zoomed in, the
+view follows the playhead, and the play bar frames the part on screen.
+
 Each song remembers its mix. The pitch, a tapped tempo, and every stem's
 mute, solo and volume are saved to `mix.json` in the song's stems folder as
 you change them, and come back the next time you open the song.
@@ -142,6 +155,10 @@ your system (`omarchy-update`).
 | `←` `→` | Back or forward 5 seconds |
 | `Shift+←` `→` | Back or forward 30 seconds |
 | `Home` | Back to the start |
+| `Ctrl+=` / `Ctrl+-` | Zoom the waveforms in or out (or `Ctrl`+wheel) |
+| `Shift`+wheel | Scroll the waveforms when zoomed in |
+| `Z` | Zoom in on the section playing, or back out |
+| `Ctrl+0` | Show the whole song |
 | `E` | Export what's audible as a WAV |
 | `T` | Switch between 4 and 6 stems |
 | `,` | Settings |

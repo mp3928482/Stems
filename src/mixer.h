@@ -37,6 +37,11 @@ class Mixer : public QAbstractListModel {
     // Beats per minute, from the drums or from tapping; 0 when unknown.
     Q_PROPERTY(double bpm READ bpm NOTIFY tempoChanged)
     Q_PROPERTY(bool tempoTapped READ tempoTapped NOTIFY tempoChanged)
+    // Where each beat falls, in seconds (the tapped grid or the drums'), for
+    // the beat lines over the waveforms; downbeat is the index of a beat
+    // that starts a bar, counting four beats to the bar from the first note.
+    Q_PROPERTY(QVariantList beatTimes READ beatTimes NOTIFY tempoChanged)
+    Q_PROPERTY(int downbeat READ downbeat NOTIFY tempoChanged)
     Q_PROPERTY(bool countIn READ countIn WRITE setCountIn NOTIFY countInChanged)
     Q_PROPERTY(int countInBeats READ countInBeats WRITE setCountInBeats NOTIFY countInChanged)
     // The click being heard during a count-in, from 1; 0 the rest of the time.
@@ -47,11 +52,14 @@ class Mixer : public QAbstractListModel {
     Q_PROPERTY(bool findingSections READ findingSections NOTIFY sectionsChanged)
 
 public:
-    enum Roles { NameRole = Qt::UserRole + 1, MutedRole, SoloedRole, VolumeRole, AudibleRole, PeaksRole };
+    // peaks is each bin's loudest sample; loudness is its RMS level, which
+    // shows a picked note or a strum where the peaks alone look like a wall.
+    enum Roles { NameRole = Qt::UserRole + 1, MutedRole, SoloedRole, VolumeRole, AudibleRole, PeaksRole, LoudnessRole };
 
     static constexpr int SampleRate = 44100;
     static constexpr int Channels = 2;
-    static constexpr int PeakBins = 1500;
+    // Enough waveform detail to zoom in on a few bars: one bin per 10 ms.
+    static constexpr int PeaksPerSecond = 100;
 
     explicit Mixer(QObject *parent = nullptr);
     ~Mixer() override;
@@ -84,6 +92,8 @@ public:
     bool findingSections() const { return m_findingSections; }
     // The beats the count-in follows: the tapped tempo's, or the drums'.
     std::vector<double> beats() const;
+    QVariantList beatTimes() const;
+    int downbeat() const;
 
     // Decodes every stem file with ffmpeg; emits loadFailed or loadedChanged.
     void load(const QStringList &files, const QString &folder, const QString &title);
@@ -162,6 +172,7 @@ private:
         QString name;
         QByteArray pcm;
         QVariantList peaks;
+        QVariantList loudness;
         bool muted = false;
         bool soloed = false;
         double volume = 1.0;

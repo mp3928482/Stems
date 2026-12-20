@@ -181,7 +181,6 @@
   "%1 %2": "%1 %2",
   "Finding the verses and choruses…": "Strophen und Refrains werden gesucht…",
   "No sections found": "Keine Abschnitte gefunden",
-  "%1, %2 – %3. Click to play from here (Ctrl+← →).": "%1, %2 – %3. Klicken, um ab hier zu spielen (Strg+← →).",
   "Previous or next section": "Vorheriger oder nächster Abschnitt",
   "Recent": "Zuletzt",
   "Open a song you had open lately (R)": "Einen kürzlich geöffneten Song öffnen (R)",
@@ -197,5 +196,10 @@
   "6-stem model": "Modell für 6 Spuren",
   "BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.": "BS-RoFormer SW trennt Gitarre und Klavier viel sauberer, aber das Aufteilen dauert etwa dreimal so lange wie der Song. Demucs ist schneller. Bereits aufgeteilte Songs behalten ihre Spuren, bis du sie erneut aufteilst.",
   "Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.": "Installiere RoFormer unter Abhängigkeiten für viel sauberere Gitarren- und Klavierspuren. Bis dahin nutzen Aufteilungen in 6 Spuren Demucs.",
-  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Diese Spuren wurden mit %1 erstellt. Teile erneut auf für sauberere Gitarre und Klavier mit %2."
+  "These stems were made with %1. Split again for cleaner guitar and piano with %2.": "Diese Spuren wurden mit %1 erstellt. Teile erneut auf für sauberere Gitarre und Klavier mit %2.",
+  "%1, %2 – %3. Click to play from here (Ctrl+← →), double-click to zoom in on it (Z).": "%1, %2 – %3. Klicken, um ab hier zu spielen (Strg+← →), doppelklicken, um hineinzuzoomen (Z).",
+  "Zoom the waveforms in or out": "Wellenformen vergrößern oder verkleinern",
+  "Zoom or scroll the waveforms": "Wellenformen zoomen oder verschieben",
+  "Zoom in on the section playing, or back out": "Auf den laufenden Abschnitt zoomen oder wieder heraus",
+  "Show the whole song": "Den ganzen Song zeigen"
 }
