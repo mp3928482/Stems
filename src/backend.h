@@ -29,14 +29,18 @@ class Backend : public QObject {
     Q_PROPERTY(bool splitting READ splitting NOTIFY busyChanged)
     Q_PROPERTY(bool downloading READ downloading NOTIFY busyChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
+    // Whether the split running now uses BS-RoFormer SW (slower, bigger model).
+    Q_PROPERTY(bool splittingWithRoformer READ splittingWithRoformer NOTIFY busyChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString status READ status NOTIFY progressChanged)
     Q_PROPERTY(QString song READ song NOTIFY busyChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
-    // A song another launch asked to open while a job runs, waiting on the
-    // user to stop the job or keep it.
-    Q_PROPERTY(QString pendingSong READ pendingSong NOTIFY pendingChanged)
+    // Songs and links waiting to split after the one splitting now.
+    Q_PROPERTY(int queued READ queued NOTIFY queueChanged)
+    // Stems that finished splitting while another song was open, waiting to
+    // be opened (the folder's name), or empty.
+    Q_PROPERTY(QString readySong READ readySong NOTIFY readyChanged)
     Q_PROPERTY(bool sixStems READ sixStems WRITE setSixStems NOTIFY sixStemsChanged)
     Q_PROPERTY(QString stemsRoot READ stemsRoot NOTIFY stemsRootChanged)
     Q_PROPERTY(bool customStemsRoot READ customStemsRoot NOTIFY stemsRootChanged)
@@ -76,12 +80,14 @@ public:
     bool splitting() const { return m_separator->running(); }
     bool downloading() const { return m_downloader->running(); }
     bool busy() const { return installing() || splitting() || downloading(); }
+    bool splittingWithRoformer() const { return splitting() && m_splitRoformer; }
     double progress() const { return m_progress; }
     QString status() const { return m_status; }
     QString song() const { return m_song; }
     QString error() const { return m_error; }
     QString notice() const { return m_notice; }
-    QString pendingSong() const;
+    int queued() const { return int(m_queue.size()); }
+    QString readySong() const;
     bool sixStems() const { return m_sixStems; }
     void setSixStems(bool six);
     QString stemsRoot() const { return m_separator->stemsRoot(); }
@@ -111,8 +117,11 @@ public:
     Q_INVOKABLE QString clipboardLink() const;
     Q_INVOKABLE void cancel();
     // Opens a path or link from another launch (`stems open FILE` while this
-    // window is open). During a job it waits in pendingSong for the user.
+    // window is open). A job that's running carries on.
     Q_INVOKABLE void openOrAsk(const QString &target);
+    // Opens the stems in readySong, or forgets them.
+    Q_INVOKABLE void openReady();
+    Q_INVOKABLE void dismissReady();
     // Switches between 4 and 6 stems; with a song open, loads its other
     // split or asks to make one.
     Q_INVOKABLE void switchStems(bool six);
@@ -125,9 +134,6 @@ public:
     Q_INVOKABLE void chooseStemsRoot();
     Q_INVOKABLE void resetStemsRoot();
     Q_INVOKABLE void refreshDependencies();
-    // Stops the job and opens the pending song once it has stopped.
-    Q_INVOKABLE void replaceWithPending();
-    Q_INVOKABLE void keepCurrent();
     Q_INVOKABLE void installEngine();
     // Installs audio-separator, for BS-RoFormer SW.
     Q_INVOKABLE void installRoformer();
@@ -157,7 +163,8 @@ signals:
     void progressChanged();
     void errorChanged();
     void noticeChanged();
-    void pendingChanged();
+    void queueChanged();
+    void readyChanged();
     void sixStemsChanged();
     void useRoformerChanged();
     void sixStemModelChanged();
@@ -172,7 +179,17 @@ private:
     void setNotice(const QString &message);
     void setProgress(double fraction, const QString &status);
     void loadFolder(const QString &folder);
+    struct Job {
+        QString target;  // a song file or a link
+        bool six = false;
+        bool replace = false;
+    };
+    // Splits now, or after the job that's running.
     void split(const QString &path, bool replace);
+    void startSplit(const QString &path, bool six, bool replace);
+    void enqueue(const Job &job);
+    void startNext();
+    void setReady(const QString &folder, const QString &song);
     void setAsk(const QString &song, Ask kind);
     void setSource(const QString &song);
     void writeMix(const QUrl &url);
@@ -195,8 +212,12 @@ private:
     QString m_song;
     QString m_error;
     QString m_notice;
-    QString m_pending;
-    bool m_replacing = false;
+    QList<Job> m_queue;
+    // The song splitting now, and the stem count a download will split into.
+    QString m_splitSong;
+    bool m_splitRoformer = false;
+    bool m_downloadSix = false;
+    QString m_readyFolder, m_readySource;
     bool m_sixStems = false;
     QString m_source;
     QString m_ask;

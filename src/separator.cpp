@@ -11,12 +11,17 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 
+#include <unistd.h>
+
 Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *parent, const QString &roformer)
     : QObject(parent),
       m_root(stemsRoot.isEmpty() ? defaultRoot() : stemsRoot),
       m_engine(demucs.isEmpty() ? findEngine() : demucs),
       m_roformer(!roformer.isEmpty() ? roformer : demucs.isEmpty() ? findRoformer() : QString()) {
     m_process.setProcessChannelMode(QProcess::MergedChannels);
+    // Splitting takes every core it can get; at a lower priority it gives
+    // way to the song playing while it works, so playback doesn't stutter.
+    m_process.setChildProcessModifier([] { [[maybe_unused]] const int niceness = ::nice(10); });
     connect(&m_process, &QProcess::readyRead, this, &Separator::handleOutput);
     connect(&m_process, &QProcess::finished, this, &Separator::handleFinished);
     connect(&m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {

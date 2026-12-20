@@ -52,7 +52,6 @@
   "uv could not be started to install %1.": "Impossible de lancer uv pour installer %1.",
   "Installing %1 failed: %2": "L'installation de %1 a échoué : %2",
   "Demucs is installed. Open a song to split it.": "Demucs est installé. Ouvrez un morceau pour le séparer.",
-  "Wait for the current job to finish, or press Esc to cancel it.": "Attendez la fin de la tâche en cours, ou appuyez sur Échap pour l'annuler.",
   "%1 doesn't exist.": "%1 n'existe pas.",
   "%1 has no stems in it.": "%1 ne contient aucune piste.",
   "Demucs, the stem separation engine, isn't installed. Press I to install it.": "Demucs, le moteur de séparation des pistes, n'est pas installé. Appuyez sur I pour l'installer.",
@@ -119,7 +118,6 @@
   "or paste a YouTube link with Ctrl+V": "ou collez un lien YouTube avec Ctrl+V",
   "yt-dlp could not be started (%1).": "Impossible de lancer yt-dlp (%1).",
   "yt-dlp stopped without saving any audio.": "yt-dlp s’est arrêté sans enregistrer d’audio.",
-  "Stop the current job and open %1?": "Arrêter la tâche en cours et ouvrir %1 ?",
   "Settings": "Paramètres",
   "Settings: stems folder and dependencies": "Paramètres : dossier des pistes et dépendances",
   "Split %1 into 6 stems?": "Séparer %1 en 6 pistes ?",
@@ -203,5 +201,23 @@
   "Zoom the waveforms in or out": "Zoomer ou dézoomer les formes d'onde",
   "Zoom or scroll the waveforms": "Zoomer ou faire défiler les formes d'onde",
   "Zoom in on the section playing, or back out": "Zoomer sur la section en cours, ou revenir",
-  "Show the whole song": "Afficher tout le morceau"
+  "Show the whole song": "Afficher tout le morceau",
+  "%n more waiting. Esc stops them all.": {
+    "one": "%n autre en attente. Échap les arrête tous.",
+    "many": "%n autres en attente. Échap les arrête tous.",
+    "other": "%n autres en attente. Échap les arrête tous."
+  },
+  "%n more waiting to split after this one.": {
+    "one": "%n autre attend d'être séparé après celui-ci.",
+    "many": "%n autres attendent d'être séparés après celui-ci.",
+    "other": "%n autres attendent d'être séparés après celui-ci."
+  },
+  "%1 splits next, once %2 is done": "%1 sera séparé ensuite, une fois %2 terminé",
+  "Keeps going while you play. Esc stops it.": "Continue pendant que vous jouez. Échap l'arrête.",
+  "Open or Recent plays another song while this one splits.": "Ouvrir ou Récents lit un autre morceau pendant que celui-ci est séparé.",
+  "%1 is split and ready.": "%1 est séparé et prêt.",
+  "Open it": "L'ouvrir",
+  "Later": "Plus tard",
+  "%1% — BS-RoFormer SW takes about three times as long as the song.": "%1% — BS-RoFormer SW prend environ trois fois la durée du morceau.",
+  "The first BS-RoFormer SW split downloads its model, about 700 MB.": "La première séparation avec BS-RoFormer SW télécharge son modèle, environ 700 Mo."
 }

@@ -6,5 +6,13 @@
   "Click %n beats before the song plays (C)": {
     "one": "Click %n beat before the song plays (C)",
     "other": "Click %n beats before the song plays (C)"
+  },
+  "%n more waiting. Esc stops them all.": {
+    "one": "%n more waiting. Esc stops them all.",
+    "other": "%n more waiting. Esc stops them all."
+  },
+  "%n more waiting to split after this one.": {
+    "one": "%n more waiting to split after this one.",
+    "other": "%n more waiting to split after this one."
   }
 }

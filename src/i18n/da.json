@@ -52,7 +52,6 @@
   "uv could not be started to install %1.": "uv kunne ikke startes for at installere %1.",
   "Installing %1 failed: %2": "Installation af %1 mislykkedes: %2",
   "Demucs is installed. Open a song to split it.": "Demucs er installeret. Åbn en sang for at opdele den.",
-  "Wait for the current job to finish, or press Esc to cancel it.": "Vent til det nuværende job er færdigt, eller tryk Esc for at annullere det.",
   "%1 doesn't exist.": "%1 findes ikke.",
   "%1 has no stems in it.": "%1 indeholder ingen spor.",
   "Demucs, the stem separation engine, isn't installed. Press I to install it.": "Demucs, motoren der opdeler sporene, er ikke installeret. Tryk I for at installere den.",
@@ -119,7 +118,6 @@
   "or paste a YouTube link with Ctrl+V": "eller indsæt et YouTube-link med Ctrl+V",
   "yt-dlp could not be started (%1).": "yt-dlp kunne ikke startes (%1).",
   "yt-dlp stopped without saving any audio.": "yt-dlp stoppede uden at gemme noget lyd.",
-  "Stop the current job and open %1?": "Stop den igangværende opgave og åbn %1?",
   "Settings": "Indstillinger",
   "Settings: stems folder and dependencies": "Indstillinger: stems-mappe og afhængigheder",
   "Split %1 into 6 stems?": "Del %1 op i 6 spor?",
@@ -201,5 +199,21 @@
   "Zoom the waveforms in or out": "Zoom ind eller ud på bølgeformerne",
   "Zoom or scroll the waveforms": "Zoom eller rul i bølgeformerne",
   "Zoom in on the section playing, or back out": "Zoom ind på den del, der spiller, eller ud igen",
-  "Show the whole song": "Vis hele sangen"
+  "Show the whole song": "Vis hele sangen",
+  "%n more waiting. Esc stops them all.": {
+    "one": "%n mere venter. Esc stopper dem alle.",
+    "other": "%n mere venter. Esc stopper dem alle."
+  },
+  "%n more waiting to split after this one.": {
+    "one": "%n mere venter på at blive delt efter denne.",
+    "other": "%n mere venter på at blive delt efter denne."
+  },
+  "%1 splits next, once %2 is done": "%1 deles som den næste, når %2 er færdig",
+  "Keeps going while you play. Esc stops it.": "Fortsætter, mens du spiller. Esc stopper den.",
+  "Open or Recent plays another song while this one splits.": "Åbn eller Seneste spiller en anden sang, mens denne deles.",
+  "%1 is split and ready.": "%1 er delt og klar.",
+  "Open it": "Åbn den",
+  "Later": "Senere",
+  "%1% — BS-RoFormer SW takes about three times as long as the song.": "%1% — BS-RoFormer SW tager omkring tre gange så lang tid som sangen.",
+  "The first BS-RoFormer SW split downloads its model, about 700 MB.": "Den første opdeling med BS-RoFormer SW henter modellen, omkring 700 MB."
 }
