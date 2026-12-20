@@ -43,6 +43,14 @@ the verses and choruses from the intro, solos and outro. It takes about a
 second, in the background, after a song opens. The names are a best guess:
 a verse and chorus over the same chords can read as one section.
 
+Splitting runs in the background. While one song splits, open another (or
+pick one from Recent) and play it: the split carries on behind it, at a lower
+priority so playback doesn't stutter, and a small progress pill in the header
+shows how far along it is. When it's done, Stems says so and offers to open
+it; the new stems are on the Recent list too. Songs and links you ask to
+split meanwhile wait their turn and split one after another. `Esc` (or the ✕
+on the pill) stops the split and everything waiting behind it.
+
 Each song remembers its mix. The pitch, a tapped tempo, and every stem's
 mute, solo and volume are saved to `mix.json` in the song's stems folder as
 you change them, and come back the next time you open the song.
@@ -149,8 +157,8 @@ stems open song.mp3                           # The app, with that song (or a li
 ```
 
 Stems keeps to one window. With Stems already open, `stems open song.mp3` (or
-opening a song from a file manager) hands the song to that window. If a split
-or download is running there, Stems asks before stopping it.
+opening a song from a file manager) hands the song to that window. A split or
+download running there carries on, and the song waits its turn.
 
 ## Development
 

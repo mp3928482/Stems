@@ -7,6 +7,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <cmath>
+#include <unistd.h>
 
 #include "backend.h"
 #include "downloader.h"
@@ -171,6 +172,21 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         separator.setEngine("/nonexistent");
         separator.start(song, false);
         QVERIFY(finished.wait(1000));
+    }
+
+    void separatorSplitsAtALowerPriority()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        // The stand-in notes its own niceness, then fails.
+        Separator separator(dir.filePath("Stems"), script(dir, "demucs", QString("nice > '%1'; exit 1\n")
+                                                                             .arg(dir.filePath("niceness")).toUtf8()));
+        QSignalSpy failed(&separator, &Separator::failed);
+        separator.start(dir.filePath("Tune.mp3"), false);
+        QVERIFY(failed.wait(5000));
+        QFile file(dir.filePath("niceness"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll().trimmed().toInt(), int(::nice(0)) + 10);
     }
 
     void separatorReportsDemucsErrors()
@@ -783,45 +799,100 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QCOMPARE(received.last().first().toString(), QString());
     }
 
-    void backendAsksBeforeReplacingASplit()
+    void backendQueuesSplitsWhileOneRuns()
     {
         QTemporaryDir dir;
-        write(dir.filePath("One.mp3"), "x");
-        write(dir.filePath("Two.mp3"), "x");
+        for (const char *name : {"One.mp3", "Two.mp3", "Three.mp3"})
+            write(dir.filePath(name), "x");
         FakePicker picker;
-        // Splitting One never ends on its own; Two splits at once.
+        // Splitting One takes a moment; the others split at once.
         const QString demucs = script(dir, "demucs", R"(
 for last; do :; done
-case "$last" in *One*) exec sleep 30;; esac
+case "$last" in *One*) sleep 1;; esac
 out=""; model=""
 while [ $# -gt 1 ]; do case "$1" in -o) out="$2"; shift;; -n) model="$2"; shift;; esac; shift; done
 mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$model/$s.wav"; done
 )");
         Separator separator(dir.filePath("Stems"), demucs);
         Backend backend(&picker, &separator);
+        backend.setSixStems(false);
 
         backend.openOrAsk(dir.filePath("One.mp3"));
         backend.splitAgain();
         QVERIFY(backend.splitting());
-        QCOMPARE(backend.pendingSong(), QString());
-
-        // Keeping the split forgets the request.
-        backend.openOrAsk(dir.filePath("Two.mp3"));
-        QCOMPARE(backend.pendingSong(), QString("Two"));
         QCOMPARE(backend.song(), QString("One"));
-        backend.keepCurrent();
-        QCOMPARE(backend.pendingSong(), QString());
-        QVERIFY(backend.splitting());
 
-        // Replacing stops One and splits Two.
+        // Another song asked for meanwhile waits its turn; One carries on.
         backend.openOrAsk(dir.filePath("Two.mp3"));
-        backend.replaceWithPending();
-        QTRY_COMPARE(backend.askSong(), QString("Two"));
+        QCOMPARE(backend.askSong(), QString("Two"));
         backend.splitAgain();
-        QTRY_VERIFY_WITH_TIMEOUT(Separator::isStemsFolder(dir.filePath("Stems/Two")), 5000);
-        QCOMPARE(backend.pendingSong(), QString());
-        QVERIFY(!Separator::isStemsFolder(dir.filePath("Stems/One")));
+        QCOMPARE(backend.queued(), 1);
+        QCOMPARE(backend.song(), QString("One"));
         QCOMPARE(backend.error(), QString());
+        QVERIFY(!backend.notice().isEmpty());
+        // The same song twice waits once.
+        backend.openOrAsk(dir.filePath("Two.mp3"));
+        backend.splitAgain();
+        QCOMPARE(backend.queued(), 1);
+
+        QTRY_VERIFY_WITH_TIMEOUT(Separator::isStemsFolder(dir.filePath("Stems/Two")), 10000);
+        QVERIFY(Separator::isStemsFolder(dir.filePath("Stems/One")));
+        QTRY_VERIFY(!backend.busy());
+        QCOMPARE(backend.queued(), 0);
+
+        // Esc stops the job and drops what's waiting.
+        QVERIFY(QDir(dir.filePath("Stems/One")).removeRecursively());
+        backend.openOrAsk(dir.filePath("One.mp3"));
+        backend.splitAgain();
+        backend.openOrAsk(dir.filePath("Three.mp3"));
+        backend.splitAgain();
+        QCOMPARE(backend.queued(), 1);
+        backend.cancel();
+        QCOMPARE(backend.queued(), 0);
+        QTRY_VERIFY(!backend.busy());
+        QTest::qWait(200);
+        QVERIFY(!backend.busy());
+        QVERIFY(!Separator::isStemsFolder(dir.filePath("Stems/Three")));
+    }
+
+    void backendKeepsPlayingWhileAnotherSongSplits()
+    {
+        QTemporaryDir dir;
+        QVERIFY(makeTones(dir));
+        write(dir.filePath("Tune.mp3"), "x");
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), toneDemucs(dir));
+        Backend backend(&picker, &separator);
+        backend.setSixStems(false);
+
+        // Some stems are open...
+        backend.openPath(dir.filePath("song"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.mixer()->loaded(), 10000);
+        QCOMPARE(backend.mixer()->folder(), dir.filePath("song"));
+
+        // ...and stay open, and playable, while another song splits.
+        backend.openPath(dir.filePath("Tune.mp3"));
+        backend.splitAgain();
+        QVERIFY(backend.splitting());
+        QVERIFY(backend.mixer()->loaded());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 10000);
+        QCOMPARE(backend.mixer()->folder(), dir.filePath("song"));
+        QCOMPARE(backend.readySong(), QString("Tune"));
+        QCOMPARE(backend.recent().first().toMap().value("folder").toString(), dir.filePath("Stems/Tune"));
+
+        // The new stems open when asked, from their song.
+        backend.openReady();
+        QCOMPARE(backend.readySong(), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(backend.mixer()->folder(), dir.filePath("Stems/Tune"), 10000);
+        QCOMPARE(backend.source(), dir.filePath("Tune.mp3"));
+
+        // Splitting the open song again opens the new stems straight away.
+        backend.resplit();
+        backend.splitAgain();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.busy(), 10000);
+        QCOMPARE(backend.readySong(), QString());
+        QTRY_COMPARE_WITH_TIMEOUT(backend.mixer()->rowCount(), 4, 10000);
+        QSettings().remove("recent");
     }
 
     void separatorSplitsAgainKeepingOtherFiles()

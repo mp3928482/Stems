@@ -26,15 +26,31 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
 
     connect(m_separator, &Separator::progress, this, &Backend::setProgress);
     connect(m_separator, &Separator::finished, this, [this](const QString &folder) {
+        const QString song = m_splitSong;
+        m_splitSong.clear();
+        m_song.clear();
         emit busyChanged();
-        loadFolder(folder);
+        // With another song open, the new stems wait to be opened, so
+        // whatever is playing keeps playing. The open song's own new split
+        // (split again, or its other stem count) opens straight away.
+        const bool listening = (m_mixer.loaded() || m_mixer.loading()) && m_source != song;
+        if (listening) {
+            rememberRecent(folder);
+            setReady(folder, song);
+        } else {
+            setSource(song);
+            loadFolder(folder);
+        }
+        startNext();
     });
     connect(m_separator, &Separator::failed, this, [this](const QString &message) {
         // An empty message is a cancel the user asked for.
         m_song.clear();
+        m_splitSong.clear();
         emit busyChanged();
         if (!message.isEmpty())
             setError(message);
+        startNext();
     });
 
     // A download ends by opening what it saved, which splits it.
@@ -46,31 +62,20 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     connect(m_downloader, &Downloader::finished, this, [this](const QString &path) {
         emit busyChanged();
         // The 4 or 6 stems picked before the download, without asking again.
-        if (QFileInfo(path).isFile())
-            split(QFileInfo(path).absoluteFilePath(), false);
-        else
+        if (QFileInfo(path).isFile()) {
+            startSplit(QFileInfo(path).absoluteFilePath(), m_downloadSix, false);
+        } else {
+            m_song.clear();
             openPath(path);
+            startNext();
+        }
     });
     connect(m_downloader, &Downloader::failed, this, [this](const QString &message) {
         m_song.clear();
         emit busyChanged();
         if (!message.isEmpty())
             setError(message);
-    });
-
-    // A replaced job ends with busyChanged like any other; then the waiting
-    // song opens, after the handlers above have finished.
-    connect(this, &Backend::busyChanged, this, [this] {
-        if (m_replacing && !busy())
-            QTimer::singleShot(0, this, [this] {
-                if (!m_replacing || busy())
-                    return;
-                m_replacing = false;
-                const QString target = m_pending;
-                m_pending.clear();
-                emit pendingChanged();
-                openTarget(target);
-            });
+        startNext();
     });
 
     connect(&m_mixer, &Mixer::loadFailed, this, &Backend::setError);
@@ -181,7 +186,7 @@ void Backend::setSource(const QString &song) {
 }
 
 void Backend::resplit() {
-    if (!busy() && !m_source.isEmpty() && QFileInfo::exists(m_source))
+    if (!m_source.isEmpty() && QFileInfo::exists(m_source))
         setAsk(m_source, AskOpen);
 }
 
@@ -194,7 +199,7 @@ void Backend::setAsk(const QString &song, Ask kind) {
 }
 
 void Backend::switchStems(bool six) {
-    if (busy() || six == m_sixStems)
+    if (six == m_sixStems)
         return;
     setSixStems(six);
     if (!m_mixer.loaded())
@@ -220,7 +225,7 @@ void Backend::switchStems(bool six) {
 void Backend::openExisting() {
     const QString song = m_ask;
     setAsk({}, AskNone);
-    if (song.isEmpty() || busy())
+    if (song.isEmpty())
         return;
     setSource(song);
     loadFolder(m_separator->folderFor(song, m_sixStems));
@@ -232,10 +237,6 @@ void Backend::splitAgain() {
     setAsk({}, AskNone);
     if (song.isEmpty())
         return;
-    if (busy()) {
-        setError(tr("Wait for the current job to finish, or press Esc to cancel it."));
-        return;
-    }
     split(song, replace);
 }
 
@@ -330,10 +331,6 @@ void Backend::openUrl(const QUrl &url) {
 }
 
 void Backend::openLink(const QString &link) {
-    if (busy()) {
-        setError(tr("Wait for the current job to finish, or press Esc to cancel it."));
-        return;
-    }
     if (!Downloader::isLink(link)) {
         setError(tr("%1 isn't a web link.").arg(link.trimmed().left(200)));
         return;
@@ -348,7 +345,12 @@ void Backend::openLink(const QString &link) {
         return;
     }
     setError({});
-    m_mixer.clear();
+    // One job at a time; the rest wait their turn, in order.
+    if (busy()) {
+        enqueue({link.trimmed(), m_sixStems, false});
+        return;
+    }
+    m_downloadSix = m_sixStems;
     m_song = QUrl(link.trimmed()).host();
     m_downloader->start(link);
     emit busyChanged();
@@ -368,10 +370,6 @@ void Backend::pasteLink() {
 }
 
 void Backend::openPath(const QString &path) {
-    if (busy()) {
-        setError(tr("Wait for the current job to finish, or press Esc to cancel it."));
-        return;
-    }
     const QFileInfo info(path);
     if (!info.exists()) {
         setError(tr("%1 doesn't exist.").arg(path));
@@ -403,16 +401,82 @@ void Backend::split(const QString &path, bool replace) {
         setError(tr("Demucs, the stem separation engine, isn't installed. Press I to install it."));
         return;
     }
-    m_mixer.clear();
-    setSource(path);
+    // One job at a time; the rest wait their turn, in order.
+    if (busy()) {
+        enqueue({path, m_sixStems, replace});
+        return;
+    }
+    startSplit(path, m_sixStems, replace);
+}
+
+// The song that's open keeps playing while another one splits.
+void Backend::startSplit(const QString &path, bool six, bool replace) {
+    m_splitSong = path;
     m_song = QFileInfo(path).completeBaseName();
-    m_separator->start(path, m_sixStems, replace);
+    m_separator->start(path, six, replace);
     emit busyChanged();
 }
 
+void Backend::enqueue(const Job &job) {
+    for (const Job &waiting : std::as_const(m_queue))
+        if (waiting.target == job.target && waiting.six == job.six)
+            return;
+    m_queue.append(job);
+    emit queueChanged();
+    const QString name = Downloader::isLink(job.target) ? QUrl(job.target).host() : QFileInfo(job.target).completeBaseName();
+    setNotice(tr("%1 splits next, once %2 is done").arg(name, m_song));
+}
+
+// The next job in line starts once the handlers of the last one are done.
+void Backend::startNext() {
+    QTimer::singleShot(0, this, [this] {
+        if (busy() || m_queue.isEmpty())
+            return;
+        const Job job = m_queue.takeFirst();
+        emit queueChanged();
+        if (Downloader::isLink(job.target)) {
+            openLink(job.target);
+            // The stem count picked when the link was queued, not now.
+            m_downloadSix = job.six;
+        } else if (QFileInfo(job.target).isFile()) {
+            startSplit(job.target, job.six, job.replace);
+        } else {
+            startNext();
+        }
+    });
+}
+
+void Backend::setReady(const QString &folder, const QString &song) {
+    m_readyFolder = folder;
+    m_readySource = song;
+    emit readyChanged();
+}
+
+QString Backend::readySong() const {
+    return m_readyFolder.isEmpty() ? QString() : QFileInfo(m_readyFolder).fileName();
+}
+
+void Backend::openReady() {
+    const QString folder = m_readyFolder, song = m_readySource;
+    dismissReady();
+    if (!Separator::isStemsFolder(folder))
+        return;
+    setSource(song);
+    loadFolder(folder);
+}
+
+void Backend::dismissReady() {
+    if (m_readyFolder.isEmpty())
+        return;
+    m_readyFolder.clear();
+    m_readySource.clear();
+    emit readyChanged();
+}
+
 void Backend::loadFolder(const QString &folder) {
-    m_song.clear();
-    emit busyChanged();
+    // Opening any stems answers a waiting "ready" for the same ones.
+    if (folder == m_readyFolder)
+        dismissReady();
     m_mixer.load(Separator::stemFiles(folder), folder, QFileInfo(folder).fileName());
 }
 
@@ -454,10 +518,6 @@ void Backend::rememberRecent(const QString &folder) {
 void Backend::openRecent(int index) {
     if (index < 0 || index >= m_recent.size())
         return;
-    if (busy()) {
-        setError(tr("Wait for the current job to finish, or press Esc to cancel it."));
-        return;
-    }
     const QString folder = m_recent[index];
     if (!Separator::isStemsFolder(folder)) {
         forgetRecent(index);
@@ -488,40 +548,20 @@ void Backend::openTarget(const QString &target) {
         openPath(target);
 }
 
-QString Backend::pendingSong() const {
-    if (m_pending.isEmpty())
-        return {};
-    return Downloader::isLink(m_pending) ? QUrl(m_pending.trimmed()).host() : QFileInfo(m_pending).completeBaseName();
-}
-
 void Backend::openOrAsk(const QString &target) {
     if (target.trimmed().isEmpty())
         return;
-    if (!busy()) {
-        openTarget(target);
-        return;
-    }
-    m_pending = target;
-    emit pendingChanged();
-}
-
-void Backend::replaceWithPending() {
-    if (m_pending.isEmpty())
-        return;
-    m_replacing = true;
-    if (busy())
-        cancel();
-    else
-        emit busyChanged();
-}
-
-void Backend::keepCurrent() {
-    m_pending.clear();
-    m_replacing = false;
-    emit pendingChanged();
+    // A job that's running carries on: stems open beside it, and a song
+    // or link to split waits its turn.
+    openTarget(target);
 }
 
 void Backend::cancel() {
+    // Esc stops the job and everything waiting behind it.
+    if (!m_queue.isEmpty()) {
+        m_queue.clear();
+        emit queueChanged();
+    }
     if (downloading())
         m_downloader->cancel();
     else if (splitting())

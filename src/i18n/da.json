@@ -52,7 +52,6 @@
   "uv could not be started to install Demucs.": "uv kunne ikke startes for at installere Demucs.",
   "Installing Demucs failed: %1": "Installation af Demucs mislykkedes: %1",
   "Demucs is installed. Open a song to split it.": "Demucs er installeret. Åbn en sang for at opdele den.",
-  "Wait for the current job to finish, or press Esc to cancel it.": "Vent til det nuværende job er færdigt, eller tryk Esc for at annullere det.",
   "%1 doesn't exist.": "%1 findes ikke.",
   "%1 has no stems in it.": "%1 indeholder ingen spor.",
   "Demucs, the stem separation engine, isn't installed. Press I to install it.": "Demucs, motoren der opdeler sporene, er ikke installeret. Tryk I for at installere den.",
@@ -119,7 +118,6 @@
   "or paste a YouTube link with Ctrl+V": "eller indsæt et YouTube-link med Ctrl+V",
   "yt-dlp could not be started (%1).": "yt-dlp kunne ikke startes (%1).",
   "yt-dlp stopped without saving any audio.": "yt-dlp stoppede uden at gemme noget lyd.",
-  "Stop the current job and open %1?": "Stop den igangværende opgave og åbn %1?",
   "Settings": "Indstillinger",
   "Settings: stems folder and dependencies": "Indstillinger: stems-mappe og afhængigheder",
   "Split %1 into 6 stems?": "Del %1 op i 6 spor?",
@@ -188,5 +186,19 @@
   "Clear the list": "Ryd listen",
   "%1 isn't there any more, so it's off the recent list.": "%1 findes ikke længere, så den er fjernet fra listen over seneste.",
   "Open a recent song": "Åbn en nylig sang",
-  "Open a recent song (on the start screen)": "Åbn en nylig sang (på startskærmen)"
+  "Open a recent song (on the start screen)": "Åbn en nylig sang (på startskærmen)",
+  "%n more waiting. Esc stops them all.": {
+    "one": "%n mere venter. Esc stopper dem alle.",
+    "other": "%n mere venter. Esc stopper dem alle."
+  },
+  "%n more waiting to split after this one.": {
+    "one": "%n mere venter på at blive delt efter denne.",
+    "other": "%n mere venter på at blive delt efter denne."
+  },
+  "%1 splits next, once %2 is done": "%1 deles som den næste, når %2 er færdig",
+  "Keeps going while you play. Esc stops it.": "Fortsætter, mens du spiller. Esc stopper den.",
+  "Open or Recent plays another song while this one splits.": "Åbn eller Seneste spiller en anden sang, mens denne deles.",
+  "%1 is split and ready.": "%1 er delt og klar.",
+  "Open it": "Åbn den",
+  "Later": "Senere"
 }

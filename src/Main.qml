@@ -111,7 +111,7 @@ ApplicationWindow {
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: win.quit() }
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut
-        onActivated: replaceDialog.visible ? replaceDialog.reject() : askDialog.visible ? askDialog.reject()
+        onActivated: askDialog.visible ? askDialog.reject()
                      : settingsDialog.visible ? settingsDialog.close() : linkDialog.visible ? linkDialog.close() : win.helpVisible ? win.helpVisible = false
                      : backend.error.length > 0 ? backend.dismissError() : backend.cancel() }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: mixer.loaded ? mixer.togglePlay() : backend.open() }
@@ -120,9 +120,9 @@ ApplicationWindow {
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; enabled: !linkDialog.visible; onActivated: linkDialog.show() }
     Shortcut { sequences: ["E", "Ctrl+E"]; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: backend.exportMix() }
     Shortcut { sequence: "F"; context: Qt.ApplicationShortcut; onActivated: backend.showFolder() }
-    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; enabled: !backend.busy; onActivated: recentMenu.toggle() }
+    Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: recentMenu.toggle() }
     Shortcut { sequence: "I"; context: Qt.ApplicationShortcut; enabled: !backend.engineReady; onActivated: backend.installEngine() }
-    Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; enabled: !backend.busy; onActivated: backend.switchStems(!backend.sixStems) }
+    Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; onActivated: backend.switchStems(!backend.sixStems) }
     Shortcut { sequences: [",", "Ctrl+,"]; context: Qt.ApplicationShortcut; onActivated: settingsDialog.open() }
     Shortcut { sequences: ["Up", "K"]; context: Qt.ApplicationShortcut; onActivated: mixer.selected = mixer.selected - 1 }
     Shortcut { sequences: ["Down", "J"]; context: Qt.ApplicationShortcut; onActivated: mixer.selected = mixer.selected + 1 }
@@ -204,19 +204,21 @@ ApplicationWindow {
 
                     Label {
                         Layout.fillWidth: true
-                        text: backend.busy && backend.song.length > 0 ? backend.song : mixer.loaded ? mixer.title : qsTr("Stems")
+                        Layout.minimumWidth: 120
+                        text: mixer.loaded ? mixer.title : backend.busy && backend.song.length > 0 ? backend.song : qsTr("Stems")
                         font.pixelSize: 20
                         font.weight: Font.DemiBold
                         elide: Text.ElideRight
                     }
 
                     Label {
+                        // Room for the job's pill, when there is one.
+                        visible: !jobPill.visible
                         text: qsTr("Split into")
                         color: win.dim
                     }
                     Row {
                         spacing: 6
-                        enabled: !backend.busy
                         Repeater {
                             model: [false, true]
                             delegate: ChipButton {
@@ -232,6 +234,53 @@ ApplicationWindow {
                         }
                     }
 
+                    // A split or download running behind the song that's
+                    // open: how far along, how many wait after it, and a
+                    // way to stop them.
+                    Rectangle {
+                        id: jobPill
+                        objectName: "jobPill"
+                        visible: backend.busy && mixer.loaded
+                        Layout.preferredWidth: Math.min(200, jobRow.implicitWidth + 20)
+                        Layout.preferredHeight: 32
+                        radius: Math.min(16, theme.radius + 8)
+                        color: "#1f1f24"
+                        border.color: win.line
+                        RowLayout {
+                            id: jobRow
+                            anchors.fill: parent
+                            anchors.leftMargin: 10
+                            anchors.rightMargin: 4
+                            spacing: 8
+                            ProgressBar {
+                                Layout.preferredWidth: 40
+                                indeterminate: backend.progress < 0
+                                value: Math.max(0, backend.progress)
+                            }
+                            Label {
+                                Layout.fillWidth: true
+                                Layout.maximumWidth: 110
+                                elide: Text.ElideRight
+                                font.pixelSize: 13
+                                text: backend.queued > 0 ? qsTr("%1 (+%2)").arg(backend.song).arg(backend.queued.toLocaleString(Qt.locale(), "f", 0))
+                                                         : backend.song
+                            }
+                            ToolButton {
+                                text: "✕"
+                                font.pixelSize: 12
+                                implicitWidth: 26
+                                implicitHeight: 26
+                                onClicked: backend.cancel()
+                            }
+                        }
+                        HoverHandler { id: jobHover }
+                        ToolTip.visible: jobHover.hovered
+                        ToolTip.delay: 400
+                        ToolTip.text: (backend.status + (backend.progress >= 0 ? " " + Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0) + "%" : ""))
+                                      + "\n" + (backend.queued > 0 ? qsTr("%n more waiting. Esc stops them all.", "", backend.queued)
+                                                                    : qsTr("Keeps going while you play. Esc stops it."))
+                    }
+
                     ToolSeparator {}
 
                     Button {
@@ -243,7 +292,7 @@ ApplicationWindow {
                         id: recentButton
                         text: qsTr("Recent")
                         flat: true
-                        enabled: !backend.busy && backend.recent.length > 0
+                        enabled: backend.recent.length > 0
                         onClicked: recentMenu.toggle()
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
@@ -299,7 +348,6 @@ ApplicationWindow {
                         text: qsTr("Split again")
                         flat: true
                         visible: mixer.loaded && backend.source.length > 0
-                        enabled: !backend.busy
                         onClicked: backend.resplit()
                         ToolTip.visible: hovered
                         ToolTip.delay: 600
@@ -492,7 +540,7 @@ ApplicationWindow {
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 64, 520)
                     spacing: 14
-                    visible: backend.busy || mixer.loading
+                    visible: (backend.busy && !mixer.loaded) || mixer.loading
 
                     Label {
                         Layout.fillWidth: true
@@ -528,10 +576,19 @@ ApplicationWindow {
                                     .arg(Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0))
                               : qsTr("The first split downloads the model, about 80 MB.")
                     }
+                    Label {
+                        Layout.fillWidth: true
+                        horizontalAlignment: Text.AlignHCenter
+                        color: win.dim
+                        visible: backend.busy && !mixer.loading
+                        wrapMode: Text.WordWrap
+                        text: backend.queued > 0 ? qsTr("%n more waiting to split after this one.", "", backend.queued)
+                                                 : qsTr("Open or Recent plays another song while this one splits.")
+                    }
                     Button {
                         Layout.alignment: Qt.AlignHCenter
                         flat: true
-                        visible: backend.busy
+                        visible: backend.busy && !mixer.loading
                         text: qsTr("Cancel (Esc)")
                         onClicked: backend.cancel()
                     }
@@ -841,6 +898,7 @@ ApplicationWindow {
 
         // Errors stay until dismissed; they say what's wrong rather than guess.
         Rectangle {
+            id: errorBanner
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.bottom: parent.bottom
             anchors.bottomMargin: mixer.loaded ? 80 : 20
@@ -868,6 +926,47 @@ ApplicationWindow {
                     flat: true
                     text: qsTr("Dismiss")
                     onClicked: backend.dismissError()
+                }
+            }
+        }
+
+        // Stems that finished splitting while another song played wait here
+        // until they're opened or put off (they're on the Recent list too).
+        Rectangle {
+            id: readyBanner
+            objectName: "readyBanner"
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            // Above the transport, and above an error if one is showing.
+            anchors.bottomMargin: (mixer.loaded ? 80 : 20) + (errorBanner.visible ? errorBanner.height + 8 : 0)
+            width: Math.min(parent.width - 40, readyRow.implicitWidth + 28)
+            height: readyRow.implicitHeight + 14
+            radius: theme.radius
+            visible: backend.readySong.length > 0
+            color: win.panel
+            border.color: theme.accent
+            RowLayout {
+                id: readyRow
+                anchors.fill: parent
+                anchors.leftMargin: 16
+                anchors.rightMargin: 8
+                spacing: 8
+                Label {
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: 420
+                    elide: Text.ElideRight
+                    text: qsTr("%1 is split and ready.").arg(backend.readySong)
+                }
+                Button {
+                    flat: true
+                    highlighted: true
+                    text: qsTr("Open it")
+                    onClicked: backend.openReady()
+                }
+                Button {
+                    flat: true
+                    text: qsTr("Later")
+                    onClicked: backend.dismissReady()
                 }
             }
         }
@@ -935,33 +1034,6 @@ ApplicationWindow {
                 text: qsTr("The audio is saved in %1, then split like any other song.").arg(backend.stemsRoot + "/Downloads")
             }
         }
-    }
-
-    // Another launch asked to open a song while a job runs.
-    Connections {
-        target: backend
-        function onPendingChanged() {
-            if (backend.pendingSong.length > 0)
-                replaceDialog.open()
-            else
-                replaceDialog.close()
-        }
-    }
-
-    PanelDialog {
-        id: replaceDialog
-        objectName: "replaceDialog"
-        width: Math.min(win.width - 48, 560)
-        title: qsTr("Stop the current job and open %1?").arg(backend.pendingSong)
-        Label {
-            width: parent.width
-            wrapMode: Label.Wrap
-            text: qsTr("The work so far will be thrown away.")
-            color: win.dim
-        }
-        standardButtons: Dialog.Cancel | Dialog.Ok
-        onAccepted: backend.replaceWithPending()
-        onRejected: backend.keepCurrent()
     }
 
     // A song that needs a choice first: it has stems already, or the other

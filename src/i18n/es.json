@@ -52,7 +52,6 @@
   "uv could not be started to install Demucs.": "No se pudo iniciar uv para instalar Demucs.",
   "Installing Demucs failed: %1": "Falló la instalación de Demucs: %1",
   "Demucs is installed. Open a song to split it.": "Demucs está instalado. Abre una canción para separarla.",
-  "Wait for the current job to finish, or press Esc to cancel it.": "Espera a que termine la tarea actual o pulsa Esc para cancelarla.",
   "%1 doesn't exist.": "%1 no existe.",
   "%1 has no stems in it.": "%1 no contiene pistas.",
   "Demucs, the stem separation engine, isn't installed. Press I to install it.": "Demucs, el motor que separa las pistas, no está instalado. Pulsa I para instalarlo.",
@@ -119,7 +118,6 @@
   "or paste a YouTube link with Ctrl+V": "o pega un enlace de YouTube con Ctrl+V",
   "yt-dlp could not be started (%1).": "No se pudo iniciar yt-dlp (%1).",
   "yt-dlp stopped without saving any audio.": "yt-dlp se detuvo sin guardar ningún audio.",
-  "Stop the current job and open %1?": "¿Detener la tarea actual y abrir %1?",
   "Settings": "Ajustes",
   "Settings: stems folder and dependencies": "Ajustes: carpeta de pistas y dependencias",
   "Split %1 into 6 stems?": "¿Separar %1 en 6 pistas?",
@@ -190,5 +188,21 @@
   "Clear the list": "Vaciar la lista",
   "%1 isn't there any more, so it's off the recent list.": "%1 ya no existe, así que se quitó de la lista de recientes.",
   "Open a recent song": "Abrir una canción reciente",
-  "Open a recent song (on the start screen)": "Abrir una canción reciente (en la pantalla de inicio)"
+  "Open a recent song (on the start screen)": "Abrir una canción reciente (en la pantalla de inicio)",
+  "%n more waiting. Esc stops them all.": {
+    "one": "%n más en espera. Esc los detiene todos.",
+    "many": "%n más en espera. Esc los detiene todos.",
+    "other": "%n más en espera. Esc los detiene todos."
+  },
+  "%n more waiting to split after this one.": {
+    "one": "%n más espera para separarse después de esta.",
+    "many": "%n más esperan para separarse después de esta.",
+    "other": "%n más esperan para separarse después de esta."
+  },
+  "%1 splits next, once %2 is done": "%1 se separa a continuación, cuando termine %2",
+  "Keeps going while you play. Esc stops it.": "Sigue mientras tocas. Esc lo detiene.",
+  "Open or Recent plays another song while this one splits.": "Abrir o Recientes reproduce otra canción mientras esta se separa.",
+  "%1 is split and ready.": "%1 está separada y lista.",
+  "Open it": "Abrir",
+  "Later": "Más tarde"
 }
