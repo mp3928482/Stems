@@ -1,6 +1,8 @@
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QSettings>
 #include <QSignalSpy>
@@ -171,6 +173,113 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         separator.setEngine("/nonexistent");
         separator.start(song, false);
         QVERIFY(finished.wait(1000));
+    }
+
+    void separatorAsksAudioSeparatorForSixNamedStems()
+    {
+        const QStringList arguments = Separator::roformerArguments("/x/Tune.mp3", "/out", "/models");
+        QCOMPARE(arguments.last(), QString("/x/Tune.mp3"));
+        QCOMPARE(arguments.value(arguments.indexOf("--model_filename") + 1), QString("BS-Roformer-SW.ckpt"));
+        QCOMPARE(arguments.value(arguments.indexOf("--model_file_dir") + 1), QString("/models"));
+        QCOMPARE(arguments.value(arguments.indexOf("--output_dir") + 1), QString("/out"));
+        QCOMPARE(arguments.value(arguments.indexOf("--output_format") + 1), QString("WAV"));
+        const QJsonObject names =
+            QJsonDocument::fromJson(arguments.value(arguments.indexOf("--custom_output_names") + 1).toUtf8()).object();
+        QCOMPARE(names.size(), 6);
+        QCOMPARE(names.value("Guitar").toString(), QString("guitar"));
+        QCOMPARE(names.value("Vocals").toString(), QString("vocals"));
+    }
+
+    void separatorSplitsSixStemsWithRoformer()
+    {
+        QTemporaryDir dir;
+        const QString song = dir.filePath("Tune.mp3");
+        write(song, "original");
+        Separator separator(dir.filePath("Stems"), script(dir, "demucs", R"(
+out=""; model=""
+while [ $# -gt 1 ]; do case "$1" in -o) out="$2"; shift;; -n) model="$2"; shift;; esac; shift; done
+echo "Separating track $1"
+mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$model/$s.wav"; done
+)"), nullptr, fakeRoformer(dir));
+        QVERIFY(separator.usesRoformer(true));
+        QVERIFY(!separator.usesRoformer(false));
+        QSignalSpy finished(&separator, &Separator::finished);
+        QSignalSpy progress(&separator, &Separator::progress);
+        separator.start(song, true);
+        QVERIFY(finished.wait(5000));
+        const QString folder = dir.filePath("Stems/Tune (6 stems)");
+        QCOMPARE(finished.first().first().toString(), folder);
+        QCOMPARE(Separator::stemFiles(folder).size(), 6);
+        QVERIFY(QFileInfo::exists(QDir(folder).filePath("guitar.wav")));
+        QCOMPARE(Separator::splitModel(folder), Separator::roformerModel());
+        // The model download's bar isn't the split's; the split's is, by name.
+        bool named = false, early = false;
+        for (const auto &call : progress) {
+            named = named || call.at(1).toString().contains("BS-RoFormer SW");
+            early = early || (call.at(0).toDouble() > 0 && call.at(0).toDouble() < 0.5 && !call.at(1).toString().contains("RoFormer"));
+        }
+        QVERIFY(named);
+        QVERIFY(!early);
+        QCOMPARE(QDir(dir.filePath("Stems")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+                 QStringList{"Tune (6 stems)"});
+
+        // 4 stems stay with Demucs.
+        separator.start(song, false);
+        QVERIFY(finished.wait(5000));
+        QCOMPARE(Separator::splitModel(dir.filePath("Stems/Tune")), Separator::model(false));
+    }
+
+    void separatorKeepsDemucsWhenAsked()
+    {
+        QTemporaryDir dir;
+        const QString song = dir.filePath("Tune.mp3");
+        write(song, "x");
+        Separator separator(dir.filePath("Stems"), toneDemucs(dir), nullptr, fakeRoformer(dir));
+        QVERIFY(makeTones(dir));
+        separator.setPreferRoformer(false);
+        QVERIFY(!separator.usesRoformer(true));
+        QSignalSpy finished(&separator, &Separator::finished);
+        separator.start(song, true);
+        QVERIFY(finished.wait(5000));
+        QCOMPARE(Separator::splitModel(dir.filePath("Stems/Tune (6 stems)")), Separator::model(true));
+        // Without audio-separator, 6 stems come from Demucs whatever's preferred.
+        separator.setPreferRoformer(true);
+        separator.setRoformer({});
+        QCOMPARE(separator.modelFor(true), Separator::model(true));
+    }
+
+    void separatorKnowsWhatMadeOlderSplits()
+    {
+        QTemporaryDir dir;
+        for (const QString folder : {"Old", "Old (6 stems)"}) {
+            QDir().mkpath(dir.filePath(folder));
+            for (const char *name : {"vocals.wav", "drums.wav"})
+                write(dir.filePath(folder + "/" + name), "x");
+        }
+        QCOMPARE(Separator::splitModel(dir.filePath("Old")), QString("htdemucs"));
+        QCOMPARE(Separator::splitModel(dir.filePath("Old (6 stems)")), QString("htdemucs_6s"));
+        QCOMPARE(Separator::splitModel(dir.filePath("Nothing")), QString());
+        QCOMPARE(Separator::modelLabel("htdemucs_6s"), QString("Demucs"));
+        QCOMPARE(Separator::modelLabel(Separator::roformerModel()), QString("BS-RoFormer SW"));
+    }
+
+    void separatorReportsRoformerErrors()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, script(dir, "audio-separator", R"(
+echo "2026-12-20 14:34:23.230 - INFO - separator - Loading model BS-Roformer-SW.ckpt..."
+echo "Traceback (most recent call last):" >&2
+echo "RuntimeError: not enough memory" >&2
+exit 1
+)"));
+        QSignalSpy failed(&separator, &Separator::failed);
+        separator.start(dir.filePath("Tune.mp3"), true);
+        QVERIFY(failed.wait(5000));
+        const QString message = failed.first().first().toString();
+        QVERIFY2(message.startsWith("BS-RoFormer SW failed") && message.contains("not enough memory"), qPrintable(message));
+        QVERIFY(!message.contains("INFO"));
+        QVERIFY(!QFileInfo::exists(dir.filePath("Stems/Tune (6 stems)")));
     }
 
     void separatorReportsDemucsErrors()
@@ -975,6 +1084,44 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QVERIFY(!backend.customStemsRoot());
     }
 
+    void backendOffersToRedoDemucsSixStemSplits()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        // Stems split into 6 by Demucs before Stems knew BS-RoFormer.
+        QDir().mkpath(dir.filePath("Stems/Tune (6 stems)"));
+        for (const char *name : {"vocals.wav", "drums.wav", "guitar.wav"})
+            write(dir.filePath(QString("Stems/Tune (6 stems)/") + name), "x");
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, fakeRoformer(dir));
+        Backend backend(&picker, &separator);
+        QVERIFY(backend.roformerReady());
+        QVERIFY(backend.useRoformer());
+        QCOMPARE(backend.sixStemModel(), QString("BS-RoFormer SW"));
+        backend.setSixStems(true);
+        backend.openPath(dir.filePath("Tune.mp3"));
+        QVERIFY(backend.askHasStems());
+        QCOMPARE(backend.askModel(), QString("Demucs"));
+        QVERIFY(backend.askUpgrade());
+
+        // With Demucs picked for 6 stems there's nothing better to offer.
+        backend.setUseRoformer(false);
+        QCOMPARE(QSettings().value("sixStemModel").toString(), QString("demucs"));
+        QCOMPARE(backend.sixStemModel(), QString("Demucs"));
+        QVERIFY(!backend.askUpgrade());
+        backend.setUseRoformer(true);
+
+        // Once it's split with BS-RoFormer, it's up to date.
+        backend.splitAgain();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.splitting(), 5000);
+        QCOMPARE(Separator::splitModel(dir.filePath("Stems/Tune (6 stems)")), Separator::roformerModel());
+        backend.openPath(dir.filePath("Tune.mp3"));
+        QVERIFY(!backend.askUpgrade());
+        backend.dismissAsk();
+        backend.setSixStems(false);
+        QSettings().remove("sixStemModel");
+    }
+
     void backendListsDependencies()
     {
         QTemporaryDir dir;
@@ -985,9 +1132,10 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QStringList names;
         for (const auto &entry : backend.dependencies())
             names << entry.toMap().value("name").toString();
-        QCOMPARE(names, QStringList({"Demucs", "ffmpeg", "uv", "yt-dlp"}));
+        QCOMPARE(names, QStringList({"Demucs", "RoFormer", "ffmpeg", "uv", "yt-dlp"}));
+        QCOMPARE(backend.dependencies()[1].toMap().value("key").toString(), QString("roformer"));
         // ffmpeg is on every machine that runs these tests (makeTones needs it).
-        QTRY_VERIFY_WITH_TIMEOUT(!backend.dependencies()[1].toMap().value("version").toString().isEmpty(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.dependencies()[2].toMap().value("version").toString().isEmpty(), 5000);
     }
 
 private:
@@ -1005,6 +1153,22 @@ echo "[download]  50.0% of 1.00MiB at 1.00MiB/s ETA 00:01"
 echo "[download] 100% of 1.00MiB in 00:00:01"
 echo "audio" > "$folder/Fake Song.opus"
 echo "stems-file:$folder/Fake Song.opus"
+)");
+    }
+
+    // A stand-in for audio-separator that prints what the real one does
+    // (a model download bar, then the split's bar) and writes the six stems
+    // under the names --custom_output_names gives.
+    static QString fakeRoformer(QTemporaryDir &dir)
+    {
+        return script(dir, "audio-separator", R"(
+out=""
+while [ $# -gt 1 ]; do case "$1" in --output_dir) out="$2"; shift;; esac; shift; done
+echo "2026-12-20 14:34:23.276 - INFO - separator - Loading model BS-Roformer-SW.ckpt..."
+printf ' 30%%|###       | 210M/699M [00:07<00:17, 28.6MiB/s]'
+echo "2026-12-20 14:34:51.619 - INFO - separator - Starting separation process for audio_file_path: $1"
+printf ' 50%%|#####     | 1/2 [00:16<00:16, 16.14s/it]'
+mkdir -p "$out" && for s in vocals drums bass guitar piano other; do echo $s > "$out/$s.wav"; done
 )");
     }
 

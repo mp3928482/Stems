@@ -7,20 +7,37 @@
 
 class QTemporaryDir;
 
-// Splits one song into stems by running Demucs, and knows where stems live:
-// one folder per song under ~/Music/Stems (or the folder set in Settings), holding vocals.wav, drums.wav and
-// the rest. The original file is only ever read.
+// Splits one song into stems by running Demucs, or for 6 stems BS-RoFormer SW
+// through audio-separator when it's installed and chosen, and knows where
+// stems live: one folder per song under ~/Music/Stems (or the folder set in
+// Settings), holding vocals.wav, drums.wav and the rest, and split.json naming
+// the model that made them. The original file is only ever read.
 class Separator : public QObject {
     Q_OBJECT
 
 public:
-    explicit Separator(const QString &stemsRoot = {}, const QString &demucs = {}, QObject *parent = nullptr);
+    // With no Demucs given, both programs are looked for. A Demucs given
+    // (a test's stand-in) comes with no audio-separator unless one is given
+    // too, so a real one on the machine never runs in its place.
+    explicit Separator(const QString &stemsRoot = {}, const QString &demucs = {}, QObject *parent = nullptr,
+                       const QString &roformer = {});
     ~Separator() override;
 
     QString stemsRoot() const { return m_root; }
     void setStemsRoot(const QString &root) { m_root = root; }
     QString engine() const { return m_engine; }
     void setEngine(const QString &path) { m_engine = path; }
+    // audio-separator, which runs BS-RoFormer SW for 6 stems.
+    QString roformer() const { return m_roformer; }
+    void setRoformer(const QString &path) { m_roformer = path; }
+    // Whether 6-stem splits use BS-RoFormer SW when it's installed (the
+    // default) or stay with Demucs.
+    bool preferRoformer() const { return m_preferRoformer; }
+    void setPreferRoformer(bool prefer) { m_preferRoformer = prefer; }
+    // Whether a split of this many stems would run BS-RoFormer SW now.
+    bool usesRoformer(bool sixStems) const { return sixStems && m_preferRoformer && !m_roformer.isEmpty(); }
+    // The model a split of this many stems would use now.
+    QString modelFor(bool sixStems) const { return usesRoformer(sixStems) ? roformerModel() : model(sixStems); }
     bool running() const { return m_process.state() != QProcess::NotRunning; }
 
     // The stems folder a song splits into; the 6-stem model gets its own.
@@ -32,10 +49,25 @@ public:
     void cancel();
 
     static QString findEngine();
+    static QString findRoformer();
     // Where stems go: the folder chosen in Settings, else builtinRoot().
     static QString defaultRoot();
     static QString builtinRoot();
     static QString model(bool sixStems) { return sixStems ? "htdemucs_6s" : "htdemucs"; }
+    // BS-RoFormer SW (jarredou): vocals, drums, bass, guitar, piano, other,
+    // with much cleaner guitar and piano than htdemucs_6s, at roughly three
+    // times the song's length on a CPU.
+    static QString roformerModel() { return QStringLiteral("BS-Roformer-SW"); }
+    // Where audio-separator keeps the model (about 700 MB), so it's
+    // downloaded once rather than to /tmp on every boot.
+    static QString roformerModelDir();
+    static QStringList roformerArguments(const QString &input, const QString &outputDir, const QString &modelDir);
+    // A model's name for people: "BS-RoFormer SW", "Demucs".
+    static QString modelLabel(const QString &model);
+    // The model a stems folder was split with: what its split.json says, else
+    // the Demucs model its name implies (every split before split.json was
+    // made by Demucs), or empty for a folder that holds no stems.
+    static QString splitModel(const QString &folder);
     static const QStringList &knownStems();
     // The stem WAVs in a folder, in the order the mixer shows them.
     static QStringList stemFiles(const QString &folder);
@@ -55,10 +87,14 @@ signals:
 
 private:
     void handleOutput();
+    QString splittingStatus() const;
     void handleFinished(int code, QProcess::ExitStatus status);
 
     QString m_root;
     QString m_engine;
+    QString m_roformer;
+    bool m_preferRoformer = true;
+    QString m_marker;
     QString m_target;
     QString m_model;
     QProcess m_process;

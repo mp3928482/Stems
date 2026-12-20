@@ -5,7 +5,8 @@ description: Split a song (an audio file or a YouTube link) into instrument stem
 
 # stems
 
-`stems` splits audio with Demucs and writes one folder per song under
+`stems` splits audio with Demucs (or, for 6 stems, BS-RoFormer SW through
+audio-separator when it's installed) and writes one folder per song under
 `~/Music/Stems/<song>/` holding `vocals.wav`, `drums.wav`, `bass.wav`,
 `other.wav` (plus `guitar.wav` and `piano.wav` with `--six`). The original
 file is never changed. Every command takes `--json`, prints one JSON object
@@ -15,6 +16,7 @@ on stdout, exits 0 or 1, and writes progress and errors to stderr.
 stems check --json                      # is Demucs installed? where do stems go?
 stems split song.mp3 --json             # -> {"ok":true,"folder":...,"stems":[{"name","path"}]}
 stems split song.mp3 --six --json       # 6 stems, into "<song> (6 stems)"
+stems split song.mp3 --six --model demucs --json  # 6 stems with Demucs (faster, rougher guitar)
 stems split 'https://www.youtube.com/watch?v=…' --json  # downloads the audio with yt-dlp
                                         # into ~/Music/Stems/Downloads, then splits it;
                                         # the result also has "download": <audio file>
@@ -25,10 +27,14 @@ stems mix "<folder>" --saved -o mine.wav --json        # start from the mix save
 stems open song.mp3                     # the GUI, to listen and solo/mute by hand
 ```
 
-- Splitting runs on the CPU at roughly the song's own length; tell the user
-  it will take a few minutes. A song already split returns at once.
+- Splitting runs on the CPU: Demucs takes roughly the song's own length,
+  BS-RoFormer SW about three times that (and downloads a 700 MB model the
+  first time); tell the user it will take a few minutes. A song already split
+  returns at once. `split` results say which `"model"` made the stems, and
+  `check` says which one 6-stem splits use now (`"sixStemModel"`).
 - If `check` fails because Demucs is missing, the error shows the `uv`
   command that installs it; ask before running it (about 1 GB download).
+  `check` shows the command for audio-separator the same way.
 - Links are downloaded with yt-dlp (`stems check` shows whether it's there).
   Playlists are not expanded: only the linked video is downloaded.
 - `--solo` wins over `--mute`, like on a mixing desk.

@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <cstdio>
 
@@ -21,7 +22,10 @@ namespace {
 const char *Usage = R"(Usage:
   stems [open] [FILE]                 Open the app, optionally with a song or stems folder
   stems check [--json]                Report whether Demucs and ffmpeg are installed
-  stems split FILE [--six] [--json]   Split a song into stems under ~/Music/Stems
+  stems split FILE [--six] [--model M] [--json]
+                                      Split a song into stems under ~/Music/Stems;
+                                      6 stems use BS-RoFormer SW when it's installed
+                                      (--model demucs or --model roformer to choose)
   stems split URL [--six] [--json]    Download a YouTube (or other) link's audio with
                                       yt-dlp into ~/Music/Stems/Downloads, then split it
   stems mix FOLDER -o OUT.wav [--saved] [--mute a,b] [--solo a,b] [--cents N] [--json]
@@ -35,6 +39,7 @@ struct Options {
     QStringList positional;
     bool json = false;
     bool six = false;
+    QString model;
     bool saved = false;
     int cents = 0;
     bool hasCents = false;
@@ -57,6 +62,11 @@ Options parse(const QStringList &arguments) {
         if (a == "--json") options.json = true;
         else if (a == "--six" || a == "--6") options.six = true;
         else if (a == "--saved") options.saved = true;
+        else if (a == "--model") {
+            options.model = value().toLower();
+            if (options.error.isEmpty() && options.model != "demucs" && options.model != "roformer")
+                options.error = QStringLiteral("--model takes demucs or roformer");
+        }
         else if (a == "--cents") {
             bool ok = false;
             options.cents = value().toInt(&ok);
@@ -103,11 +113,15 @@ QJsonArray stemsJson(const QString &folder) {
 
 int check(const Options &options) {
     const QString demucs = Separator::findEngine();
+    const QString roformer = Separator::findRoformer();
     const QString ffmpeg = QStandardPaths::findExecutable("ffmpeg");
     const QString uv = Backend::findUv();
     const QString ytdlp = Downloader::findTool();
-    QJsonObject result{{"demucs", demucs}, {"ffmpeg", ffmpeg}, {"uv", uv}, {"ytdlp", ytdlp},
-                       {"stemsRoot", Separator::defaultRoot()}};
+    Separator separator;
+    separator.setPreferRoformer(QSettings().value("sixStemModel", "roformer").toString() != "demucs");
+    const QString sixModel = Separator::modelLabel(separator.modelFor(true));
+    QJsonObject result{{"demucs", demucs}, {"audioSeparator", roformer}, {"ffmpeg", ffmpeg}, {"uv", uv},
+                       {"ytdlp", ytdlp}, {"sixStemModel", sixModel}, {"stemsRoot", Separator::defaultRoot()}};
     if (demucs.isEmpty() || ffmpeg.isEmpty()) {
         QString message = demucs.isEmpty() ? QStringLiteral("Demucs is not installed; install it with: uv %1")
                                                  .arg(Backend::installArguments().join(' '))
@@ -120,9 +134,14 @@ int check(const Options &options) {
         std::fprintf(stderr, "stems: %s\n", message.toUtf8().constData());
         return 1;
     }
-    return succeed(options, result, QStringLiteral("demucs: %1\nffmpeg: %2\nyt-dlp: %3\nstems go in: %4")
-                                        .arg(demucs, ffmpeg, ytdlp.isEmpty() ? "not installed (links can't be split)" : ytdlp,
-                                             Separator::defaultRoot()));
+    return succeed(options, result,
+                   QStringLiteral("demucs: %1\naudio-separator: %2\n6 stems split with: %3\nffmpeg: %4\nyt-dlp: %5\nstems go in: %6")
+                       .arg(demucs,
+                            roformer.isEmpty() ? QStringLiteral("not installed; for BS-RoFormer SW install it with: uv %1")
+                                                     .arg(Backend::roformerInstallArguments().join(' '))
+                                               : roformer,
+                            sixModel, ffmpeg, ytdlp.isEmpty() ? "not installed (links can't be split)" : ytdlp,
+                            Separator::defaultRoot()));
 }
 
 // Prints a job's progress to stderr, once per whole percent or new status.
@@ -166,6 +185,10 @@ int split(const Options &options) {
         return fail(options, QStringLiteral("%1 is not a file").arg(input));
 
     Separator separator;
+    const QString model = options.model.isEmpty() ? QSettings().value("sixStemModel", "roformer").toString() : options.model;
+    separator.setPreferRoformer(model != "demucs");
+    if (options.model == "roformer" && options.six && separator.roformer().isEmpty())
+        return fail(options, QStringLiteral("audio-separator is not installed; run stems check"));
     QEventLoop loop;
     QString folder, error;
     QObject::connect(&separator, &Separator::progress, progressPrinter());
@@ -177,7 +200,7 @@ int split(const Options &options) {
         return fail(options, error.isEmpty() ? QStringLiteral("cancelled") : error);
     QStringList lines{folder};
     lines << Separator::stemFiles(folder);
-    QJsonObject result{{"folder", folder}, {"stems", stemsJson(folder)}};
+    QJsonObject result{{"folder", folder}, {"stems", stemsJson(folder)}, {"model", Separator::splitModel(folder)}};
     if (!downloaded.isEmpty())
         result.insert("download", downloaded);
     return succeed(options, result, lines.join('\n'));

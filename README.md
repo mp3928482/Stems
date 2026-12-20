@@ -8,6 +8,17 @@ is doing. Open an MP3 (or FLAC, WAV, OGG, M4A…), or paste a YouTube link, and
 [Demucs](https://github.com/adefossez/demucs) separates it into vocals, drums,
 bass and everything else. Choose **6 stems** to also get guitar and piano.
 
+For 6 stems, Stems uses [BS-RoFormer SW](https://mvsep.com/news/64) when it's
+installed: a newer model, run through
+[audio-separator](https://github.com/nomadkaraoke/python-audio-separator),
+that pulls guitar and piano out far more cleanly than Demucs's 6-stem model,
+which is the part that matters when you're learning a guitar part. It is
+slower: on a CPU a split takes about three times as long as the song. Install
+it from Settings (`,`), under Dependencies, and pick the 6-stem model there.
+Each stems folder records the model that made it in `split.json`, and opening
+a song whose 6 stems came from Demucs offers to split it again with
+BS-RoFormer SW.
+
 A link is downloaded with [yt-dlp](https://github.com/yt-dlp/yt-dlp), just the
 audio and without re-encoding, into `~/Music/Stems/Downloads/`, then split like
 any other song. Press `Ctrl+V` with a link on the clipboard, press `L` to type
@@ -57,9 +68,10 @@ straight to the mixer. Your original file is never changed.
 Switching between 4 and 6 stems with a song open loads its other split, or
 asks to make one.
 
-Settings (`,`) sets where stems go and lists the programs Stems needs
-(Demucs, ffmpeg, uv, yt-dlp), with their versions and how to install any
-that are missing. The command line uses the same folder.
+Settings (`,`) sets where stems go, picks the 6-stem model, and lists the
+programs Stems uses (Demucs, RoFormer, ffmpeg, uv, yt-dlp), with their
+versions and how to install any that are missing. The command line uses the
+same folder and model.
 
 ## Install
 
@@ -93,6 +105,16 @@ uv tool install demucs --python 3.12 --with 'torch==2.8.*' --with 'torchaudio==2
 That is a CPU-only PyTorch, about 1 GB, installed in your home folder. The
 first split also downloads the model, about 80 MB. On a laptop-class CPU,
 splitting takes roughly as long as the song.
+
+BS-RoFormer SW is optional. **Install** next to RoFormer in Settings runs:
+
+```sh
+uv tool install --force 'audio-separator[cpu]==0.49.*' --python 3.12 --with audioread \
+  --index https://download.pytorch.org/whl/cpu --index-strategy unsafe-best-match
+```
+
+Its first split downloads the model, about 700 MB, into
+`~/.local/share/stems/models/`.
 
 Links need yt-dlp, which the package installs. YouTube changes often enough
 that an old yt-dlp stops working; if downloads start failing, update it with
@@ -139,6 +161,7 @@ Every command works without a display, takes `--json`, and exits 0 or 1:
 ```sh
 stems check                                   # Is Demucs installed?
 stems split song.mp3 [--six]                  # Split into ~/Music/Stems/song/
+stems split song.mp3 --six --model demucs     # 6 stems with Demucs instead of BS-RoFormer SW
 stems split 'https://youtu.be/…'              # Download the audio, then split it
 stems mix ~/Music/Stems/song --mute vocals -o karaoke.wav
 stems mix ~/Music/Stems/song --solo drums,bass -o rhythm.wav
