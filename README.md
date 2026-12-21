@@ -1,6 +1,6 @@
 # Stems
 
-![Stems with a 120 BPM song split into vocals, drums, bass and other, the vocals muted and the pitch raised 23 cents, and the Recent menu open on the songs opened lately](docs/screenshot.png)
+![Stems playing the first chorus of a 120 BPM song split into six stems, each in its own colour, with the intro, verses, choruses, instrumental break and outro marked above the waveforms and a line on every beat](docs/screenshot.png)
 
 Stems splits a song into its instruments and plays them back together, so you
 can solo the bass line, mute the vocals for karaoke, or hear what the drummer
@@ -13,7 +13,9 @@ installed: a newer model, run through
 [audio-separator](https://github.com/nomadkaraoke/python-audio-separator),
 that pulls guitar and piano out far more cleanly than Demucs's 6-stem model,
 which is the part that matters when you're learning a guitar part. It is
-slower: on a CPU a split takes about three times as long as the song. Install
+slower: on a CPU a split takes three to eight times as long as the song, but
+with an NVIDIA graphics card it takes under a minute (see
+[Splitting on a GPU](#splitting-on-a-gpu)). Install
 it from Settings (`,`), under Dependencies, and pick the 6-stem model there.
 Each stems folder records the model that made it in `split.json`, and opening
 a song whose 6 stems came from Demucs offers to split it again with
@@ -136,6 +138,25 @@ uv tool install --force 'audio-separator[cpu]==0.49.*' --python 3.12 --with audi
 
 Its first split downloads the model, about 700 MB, into
 `~/.local/share/stems/models/`.
+
+### Splitting on a GPU
+
+With an NVIDIA graphics card, install audio-separator with CUDA PyTorch in
+place of the CPU build, and BS-RoFormer SW runs on the card:
+
+```sh
+uv tool install --force 'audio-separator[gpu]==0.49.*' --python 3.12 --with audioread \
+  --index https://download.pytorch.org/whl/cu128 --index-strategy unsafe-best-match
+```
+
+On an RTX 5070 a four-minute song splits into 6 stems in about 40 seconds,
+where a desktop CPU takes 20 minutes or more. Stems uses whichever build is
+installed, so nothing else changes. The download is a few GB. **Install** in
+Settings puts the CPU build back, so run the command above again after using
+it.
+
+To split a whole library faster, split on the machine with the card and copy
+the stems folders to the other: each folder holds everything Stems needs.
 
 Links need yt-dlp, which the package installs. YouTube changes often enough
 that an old yt-dlp stops working; if downloads start failing, update it with
