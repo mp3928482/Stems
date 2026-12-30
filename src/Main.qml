@@ -324,7 +324,7 @@ ApplicationWindow {
                                 ToolTip.visible: hovered
                                 ToolTip.delay: 600
                                 ToolTip.text: modelData ? qsTr("Vocals, drums, bass, guitar, piano, other") + " · " + backend.sixStemModel
-                                                        : qsTr("Vocals, drums, bass, other")
+                                                        : qsTr("Vocals, drums, bass, other") + " · " + backend.fourStemModel
                             }
                         }
                     }
@@ -667,10 +667,14 @@ ApplicationWindow {
                         visible: backend.splitting
                         wrapMode: Text.WordWrap
                         text: backend.progress >= 0
-                              ? (backend.splittingWithRoformer
+                              ? (backend.splittingWithStemFission
+                                 ? qsTr("%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.")
+                                 : backend.splittingWithRoformer
                                  ? qsTr("%1% — BS-RoFormer SW takes about three times as long as the song.")
                                  : qsTr("%1% — splitting takes about as long as the song on this computer."))
                                     .arg(Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0))
+                              : backend.splittingWithStemFission
+                                ? qsTr("The first Stem Fission split downloads its model: 1.8 GB for v1-Small, 4.1 GB for v1-Large.")
                               : backend.splittingWithRoformer
                                 ? qsTr("The first BS-RoFormer SW split downloads its model, about 700 MB.")
                                 : qsTr("The first split downloads the model, about 80 MB.")
@@ -1245,8 +1249,9 @@ ApplicationWindow {
                 visible: askDialog.choosing && backend.askUpgrade
                 wrapMode: Label.Wrap
                 color: theme.accent
-                text: qsTr("These stems were made with %1. Split again for cleaner guitar and piano with %2.")
-                      .arg(backend.askModel).arg(backend.sixStemModel)
+                text: (backend.sixStems ? qsTr("These stems were made with %1. Split again for cleaner guitar and piano with %2.")
+                                        : qsTr("These stems were made with %1. Split again for cleaner stems with %2."))
+                      .arg(backend.askModel).arg(backend.sixStems ? backend.sixStemModel : backend.fourStemModel)
             }
         }
         footer: DialogButtonBox {
@@ -1279,162 +1284,203 @@ ApplicationWindow {
         id: settingsDialog
         objectName: "settingsDialog"
         width: Math.min(win.width - 48, 720)
+        height: Math.min(implicitHeight, win.height - 48)
         title: qsTr("Settings")
         standardButtons: Dialog.Close
         onAboutToShow: backend.refreshDependencies()
 
-        ColumnLayout {
+        // Taller than a small window, so it scrolls.
+        ScrollView {
+            id: settingsScroll
             anchors.fill: parent
-            spacing: 8
+            contentWidth: availableWidth
+            clip: true
+            // Always in sight when there is more below.
+            ScrollBar.vertical.policy: contentHeight > height ? ScrollBar.AlwaysOn : ScrollBar.AsNeeded
 
-            Label {
-                text: qsTr("Stems folder")
-                font.weight: Font.DemiBold
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Label.Wrap
-                color: win.dim
-                text: qsTr("New splits and downloads go here. Songs split before stay where they are.")
-            }
-            RowLayout {
-                Layout.fillWidth: true
+            ColumnLayout {
+                // Room for the scroll bar beside the text.
+                width: settingsScroll.availableWidth - 20
+                spacing: 8
+
+                Label {
+                    text: qsTr("Stems folder")
+                    font.weight: Font.DemiBold
+                }
                 Label {
                     Layout.fillWidth: true
-                    text: backend.stemsRoot
-                    elide: Label.ElideMiddle
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: qsTr("New splits and downloads go here. Songs split before stay where they are.")
                 }
-                Button {
-                    text: qsTr("Change…")
-                    flat: true
-                    onClicked: backend.chooseStemsRoot()
-                }
-                Button {
-                    text: qsTr("Default")
-                    flat: true
-                    visible: backend.customStemsRoot
-                    onClicked: backend.resetStemsRoot()
-                }
-            }
-
-            Label {
-                Layout.topMargin: 12
-                text: qsTr("6-stem model")
-                font.weight: Font.DemiBold
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Label.Wrap
-                color: win.dim
-                text: backend.roformerReady
-                      ? qsTr("BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.")
-                      : qsTr("Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.")
-            }
-            Row {
-                objectName: "sixStemModelRow"
-                spacing: 6
-                Repeater {
-                    model: [true, false]
-                    delegate: ChipButton {
-                        required property bool modelData
-                        enabled: !modelData || backend.roformerReady
-                        active: modelData ? backend.useRoformer && backend.roformerReady
-                                          : !backend.useRoformer || !backend.roformerReady
-                        text: modelData ? "BS-RoFormer SW" : "Demucs"
-                        onClicked: backend.useRoformer = modelData
-                    }
-                }
-            }
-
-            Label {
-                Layout.topMargin: 12
-                text: qsTr("Count-in")
-                font.weight: Font.DemiBold
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Label.Wrap
-                color: win.dim
-                text: qsTr("With Count-in on (C), playing starts with clicks at the song's tempo, and the song comes in on the beat.")
-            }
-            Row {
-                spacing: 6
-                Repeater {
-                    model: [2, 4, 8]
-                    delegate: ChipButton {
-                        required property int modelData
-                        active: mixer.countInBeats === modelData
-                        text: qsTr("%n beats", "", modelData)
-                        onClicked: mixer.countInBeats = modelData
-                    }
-                }
-            }
-
-            Label {
-                Layout.topMargin: 12
-                text: qsTr("Dependencies")
-                font.weight: Font.DemiBold
-            }
-            Label {
-                Layout.fillWidth: true
-                wrapMode: Label.Wrap
-                color: win.dim
-                text: qsTr("Programs Stems runs. Point at a name to see which copy it uses.")
-            }
-            Repeater {
-                model: backend.dependencies
-                delegate: RowLayout {
-                    required property var modelData
-                    readonly property bool found: modelData.path.length > 0
+                RowLayout {
                     Layout.fillWidth: true
-                    spacing: 14
-                    Label {
-                        Layout.preferredWidth: 16
-                        text: found ? "✔" : modelData.required ? "✖" : "–"
-                        color: found ? theme.accent : modelData.required ? "#ff6b6b" : win.dim
-                    }
-                    Label {
-                        Layout.preferredWidth: 72
-                        text: modelData.name
-                        font.weight: Font.DemiBold
-                        ToolTip.visible: found && nameHover.hovered
-                        ToolTip.text: modelData.path
-                        HoverHandler { id: nameHover }
-                    }
-                    Label {
-                        Layout.preferredWidth: 96
-                        elide: Label.ElideRight
-                        text: !found ? qsTr("not installed") : modelData.version.length > 0 ? modelData.version : "…"
-                        color: found ? "white" : win.dim
-                    }
                     Label {
                         Layout.fillWidth: true
-                        elide: Label.ElideRight
-                        color: win.dim
-                        text: modelData.required ? modelData.purpose : qsTr("%1 (optional)").arg(modelData.purpose)
+                        text: backend.stemsRoot
+                        elide: Label.ElideMiddle
                     }
                     Button {
-                        visible: !found && modelData.install.length === 0
-                        text: qsTr("Install")
+                        text: qsTr("Change…")
                         flat: true
-                        enabled: !backend.busy
-                        onClicked: backend.install(modelData.key)
+                        onClicked: backend.chooseStemsRoot()
                     }
-                    Label {
-                        visible: !found && modelData.install.length > 0
-                        text: modelData.install
-                        font.family: "monospace"
-                        color: win.dim
+                    Button {
+                        text: qsTr("Default")
+                        flat: true
+                        visible: backend.customStemsRoot
+                        onClicked: backend.resetStemsRoot()
                     }
                 }
-            }
 
-            // The name and a version number read the same in every language.
-            Label {
-                objectName: "settingsVersion"
-                Layout.topMargin: 12
-                text: "Stems " + Qt.application.version
-                color: win.dim
+                Label {
+                    Layout.topMargin: 12
+                    text: qsTr("4-stem model")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: backend.stemFissionReady
+                          ? qsTr("Stem Fission makes much cleaner stems than Demucs, and wants an NVIDIA graphics card: v1-Small needs about 4 GB of its memory, v1-Large about 8 GB and roughly ten times as long.")
+                          : qsTr("Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.")
+                }
+                Row {
+                    objectName: "fourStemModelRow"
+                    spacing: 6
+                    Repeater {
+                        model: ["v1-small", "v1-large", "demucs"]
+                        delegate: ChipButton {
+                            required property string modelData
+                            enabled: modelData === "demucs" || backend.stemFissionReady
+                            active: modelData === (backend.stemFissionReady ? backend.fourStemChoice : "demucs")
+                            text: modelData === "v1-small" ? "Stem Fission v1-Small"
+                                : modelData === "v1-large" ? "Stem Fission v1-Large" : "Demucs"
+                            onClicked: backend.fourStemChoice = modelData
+                        }
+                    }
+                }
+
+                Label {
+                    Layout.topMargin: 12
+                    text: qsTr("6-stem model")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: backend.roformerReady
+                          ? qsTr("BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.")
+                          : qsTr("Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.")
+                }
+                Row {
+                    objectName: "sixStemModelRow"
+                    spacing: 6
+                    Repeater {
+                        model: [true, false]
+                        delegate: ChipButton {
+                            required property bool modelData
+                            enabled: !modelData || backend.roformerReady
+                            active: modelData ? backend.useRoformer && backend.roformerReady
+                                              : !backend.useRoformer || !backend.roformerReady
+                            text: modelData ? "BS-RoFormer SW" : "Demucs"
+                            onClicked: backend.useRoformer = modelData
+                        }
+                    }
+                }
+
+                Label {
+                    Layout.topMargin: 12
+                    text: qsTr("Count-in")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: qsTr("With Count-in on (C), playing starts with clicks at the song's tempo, and the song comes in on the beat.")
+                }
+                Row {
+                    spacing: 6
+                    Repeater {
+                        model: [2, 4, 8]
+                        delegate: ChipButton {
+                            required property int modelData
+                            active: mixer.countInBeats === modelData
+                            text: qsTr("%n beats", "", modelData)
+                            onClicked: mixer.countInBeats = modelData
+                        }
+                    }
+                }
+
+                Label {
+                    Layout.topMargin: 12
+                    text: qsTr("Dependencies")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: qsTr("Programs Stems runs. Point at a name to see which copy it uses.")
+                }
+                Repeater {
+                    model: backend.dependencies
+                    delegate: RowLayout {
+                        required property var modelData
+                        readonly property bool found: modelData.path.length > 0
+                        Layout.fillWidth: true
+                        spacing: 14
+                        Label {
+                            Layout.preferredWidth: 16
+                            text: found ? "✔" : modelData.required ? "✖" : "–"
+                            color: found ? theme.accent : modelData.required ? "#ff6b6b" : win.dim
+                        }
+                        Label {
+                            Layout.preferredWidth: 96
+                            text: modelData.name
+                            font.weight: Font.DemiBold
+                            ToolTip.visible: found && nameHover.hovered
+                            ToolTip.text: modelData.path
+                            HoverHandler { id: nameHover }
+                        }
+                        Label {
+                            Layout.preferredWidth: 96
+                            elide: Label.ElideRight
+                            text: !found ? qsTr("not installed") : modelData.version.length > 0 ? modelData.version : "…"
+                            color: found ? "white" : win.dim
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            elide: Label.ElideRight
+                            color: win.dim
+                            text: modelData.required ? modelData.purpose : qsTr("%1 (optional)").arg(modelData.purpose)
+                        }
+                        Button {
+                            visible: !found && modelData.install.length === 0
+                            text: qsTr("Install")
+                            flat: true
+                            enabled: !backend.busy
+                            onClicked: backend.install(modelData.key)
+                        }
+                        Label {
+                            visible: !found && modelData.install.length > 0
+                            text: modelData.install
+                            font.family: "monospace"
+                            color: win.dim
+                        }
+                    }
+                }
+
+                // The name and a version number read the same in every language.
+                Label {
+                    objectName: "settingsVersion"
+                    Layout.topMargin: 12
+                    text: "Stems " + Qt.application.version
+                    color: win.dim
+                }
             }
         }
     }

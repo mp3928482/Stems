@@ -448,6 +448,98 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QCOMPARE(separator.modelFor(true), Separator::model(true));
     }
 
+    void separatorSplitsFourStemsWithStemFission()
+    {
+        QTemporaryDir dir;
+        const QString song = dir.filePath("Tune.mp3");
+        write(song, "original");
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, {}, fakeStemFission(dir));
+        QVERIFY(separator.usesStemFission(false));
+        QVERIFY(!separator.usesStemFission(true));
+        QCOMPARE(separator.modelFor(true), Separator::model(true));
+        QSignalSpy finished(&separator, &Separator::finished);
+        QSignalSpy progress(&separator, &Separator::progress);
+        separator.start(song, false);
+        QVERIFY(finished.wait(5000));
+        const QString folder = dir.filePath("Stems/Tune");
+        QCOMPARE(finished.first().first().toString(), folder);
+        QCOMPARE(Separator::stemFiles(folder).size(), 4);
+        QCOMPARE(Separator::splitModel(folder), QString("stem-fission-v1-Small"));
+        // It ran the script that's built in, and only that.
+        QFile ran(dir.filePath("ran"));
+        QVERIFY(ran.open(QIODevice::ReadOnly));
+        const QByteArray seen = ran.readAll();
+        QVERIFY2(seen.contains("StemSeparator") && seen.contains("model=v1-Small"), seen.right(200).constData());
+        // The download's bar isn't the split's; the split's is, by name.
+        bool half = false;
+        for (const auto &call : progress) {
+            QVERIFY(call.at(0).toDouble() != 0.3);
+            half = half || (call.at(0).toDouble() == 0.5 && call.at(1).toString().contains("Stem Fission v1-Small"));
+        }
+        QVERIFY(half);
+        QCOMPARE(QDir(dir.filePath("Stems")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+                 QStringList{"Tune"});
+
+        // v1-Large, over the stems v1-Small made.
+        separator.setFourStemChoice("v1-large");
+        separator.start(song, false, true);
+        QVERIFY(finished.wait(5000));
+        QCOMPARE(Separator::splitModel(folder), QString("stem-fission-v1-Large"));
+    }
+
+    void separatorFallsBackToDemucsWithoutStemFission()
+    {
+        QTemporaryDir dir;
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, {}, fakeStemFission(dir));
+        separator.setFourStemChoice("demucs");
+        QCOMPARE(separator.modelFor(false), Separator::model(false));
+        separator.setFourStemChoice("nonsense");
+        QCOMPARE(separator.fourStemChoice(), QString("v1-small"));
+        // Not installed: Demucs, whatever's chosen.
+        separator.setStemFission({});
+        QCOMPARE(separator.modelFor(false), Separator::model(false));
+        separator.setFourStemChoice("v1-large");
+        QCOMPARE(separator.modelFor(false), Separator::model(false));
+        // A program with no Python beside it can't be used.
+        QVERIFY(Separator::stemFissionPython("/nonexistent/stem-fission").isEmpty());
+    }
+
+    void separatorCancelsStemFission()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        const QString program = fakeStemFission(dir);
+        script(dir, "python", QString("echo $$ > '%1'; echo \"Separating track x\"; printf ' 10%%|#|\\r'; exec sleep 30\n")
+                                  .arg(dir.filePath("pid")).toUtf8());
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, {}, program);
+        QSignalSpy failed(&separator, &Separator::failed);
+        separator.start(dir.filePath("Tune.mp3"), false);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(dir.filePath("pid")).size() > 0, 5000);
+        separator.cancel();
+        QVERIFY(failed.wait(5000));
+        QVERIFY(failed.first().first().toString().isEmpty());
+        // Nothing is left running, holding the card's memory, or on disk.
+        QFile pid(dir.filePath("pid"));
+        QVERIFY(pid.open(QIODevice::ReadOnly));
+        QVERIFY(!QFileInfo::exists("/proc/" + QString::fromUtf8(pid.readAll()).trimmed()));
+        QCOMPARE(QDir(dir.filePath("Stems")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden).size(), 0);
+    }
+
+    void separatorReportsStemFissionErrors()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        const QString program = fakeStemFission(dir);
+        script(dir, "python", "echo 'The graphics card ran out of memory' >&2; exit 1\n");
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, {}, program);
+        QSignalSpy failed(&separator, &Separator::failed);
+        separator.start(dir.filePath("Tune.mp3"), false);
+        QVERIFY(failed.wait(5000));
+        const QString message = failed.first().first().toString();
+        QVERIFY2(message.startsWith("Stem Fission v1-Small failed") && message.contains("out of memory"), qPrintable(message));
+        QVERIFY(!QFileInfo::exists(dir.filePath("Stems/Tune")));
+    }
+
     void separatorKnowsWhatMadeOlderSplits()
     {
         QTemporaryDir dir;
@@ -1434,6 +1526,38 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QSettings().remove("sixStemModel");
     }
 
+    void backendOffersToRedoFourStemSplits()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        QDir().mkpath(dir.filePath("Stems/Tune"));
+        for (const char *name : {"vocals.wav", "drums.wav"})
+            write(dir.filePath(QString("Stems/Tune/") + name), "x");
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, {}, fakeStemFission(dir));
+        Backend backend(&picker, &separator);
+        backend.setSixStems(false);
+        QVERIFY(backend.stemFissionReady());
+        QCOMPARE(backend.fourStemModel(), QString("Stem Fission v1-Small"));
+        backend.openPath(dir.filePath("Tune.mp3"));
+        QCOMPARE(backend.askModel(), QString("Demucs"));
+        QVERIFY(backend.askUpgrade());
+
+        backend.setFourStemChoice("demucs");
+        QCOMPARE(QSettings().value("fourStemModel").toString(), QString("demucs"));
+        QVERIFY(!backend.askUpgrade());
+        backend.setFourStemChoice("v1-large");
+        backend.splitAgain();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.splitting(), 5000);
+        QCOMPARE(Separator::splitModel(dir.filePath("Stems/Tune")), Separator::stemFissionModel(true));
+        // v1-Small would be a step down from v1-Large.
+        backend.setFourStemChoice("v1-small");
+        backend.openPath(dir.filePath("Tune.mp3"));
+        QVERIFY(!backend.askUpgrade());
+        backend.dismissAsk();
+        QSettings().remove("fourStemModel");
+    }
+
     void backendListsDependencies()
     {
         QTemporaryDir dir;
@@ -1444,10 +1568,11 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QStringList names;
         for (const auto &entry : backend.dependencies())
             names << entry.toMap().value("name").toString();
-        QCOMPARE(names, QStringList({"Demucs", "RoFormer", "ffmpeg", "uv", "yt-dlp"}));
-        QCOMPARE(backend.dependencies()[1].toMap().value("key").toString(), QString("roformer"));
+        QCOMPARE(names, QStringList({"Demucs", "Stem Fission", "RoFormer", "ffmpeg", "uv", "yt-dlp"}));
+        QCOMPARE(backend.dependencies()[1].toMap().value("key").toString(), QString("stemfission"));
+        QCOMPARE(backend.dependencies()[2].toMap().value("key").toString(), QString("roformer"));
         // ffmpeg is on every machine that runs these tests (makeTones needs it).
-        QTRY_VERIFY_WITH_TIMEOUT(!backend.dependencies()[2].toMap().value("version").toString().isEmpty(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.dependencies()[3].toMap().value("version").toString().isEmpty(), 5000);
     }
 
 private:
@@ -1484,6 +1609,22 @@ printf ' 50%%|#####     | 1/2 [00:16<00:16, 16.14s/it]
 '
 mkdir -p "$out" && for s in vocals drums bass guitar piano other; do echo $s > "$out/$s.wav"; done
 )");
+    }
+
+    // A stand-in for an installed Stem Fission: the program, and beside it
+    // the Python that Stems runs its script with. It keeps the script it was
+    // given and the model, and writes the four stems.
+    static QString fakeStemFission(QTemporaryDir &dir)
+    {
+        script(dir, "python", QString(R"(
+[ "$1" = "-u" ] || exit 2
+cat "$2" > '%1' && echo "model=$5" >> '%1'
+printf ' 30%%|###       | 540M/1.8G\r'
+echo "Separating track $3 on cuda"
+printf ' 50%%|#####     | 1/2\r'
+mkdir -p "$4" && for s in vocals drums bass other; do echo $s > "$4/$s.wav"; done
+)").replace("%1", dir.filePath("ran")).toUtf8());
+        return script(dir, "stem-fission", "exit 1\n");
     }
 
     class FakePicker : public FilePicker {

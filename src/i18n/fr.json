@@ -234,5 +234,15 @@
   "There is no guitar stem here to go back to.": "Il n'y a pas de piste de guitare à laquelle revenir ici.",
   "Could not delete %1.": "Impossible de supprimer %1.",
   "This song has no guitar stem. Split it into 6 stems first.": "Ce morceau n'a pas de piste de guitare. Séparez-le d'abord en 6 pistes.",
-  "This song is being split again. Divide its guitars after that.": "Ce morceau est en cours de nouvelle séparation. Divisez ses guitares ensuite."
+  "This song is being split again. Divide its guitars after that.": "Ce morceau est en cours de nouvelle séparation. Divisez ses guitares ensuite.",
+  "Stem Fission could not be started (%1).": "Impossible de lancer Stem Fission (%1).",
+  "Stem Fission is ready. 4-stem splits use it now.": "Stem Fission est prêt. Les séparations en 4 pistes l'utilisent désormais.",
+  "Installing Stem Fission (a few GB now, and a 1.8 GB model on the first split)…": "Installation de Stem Fission (quelques Go maintenant, puis un modèle de 1,8 Go à la première séparation)…",
+  "Cleaner 4-stem splits, on an NVIDIA card": "4 pistes plus nettes, avec une carte NVIDIA",
+  "%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.": "%1% — Stem Fission est rapide avec une carte graphique NVIDIA, et très lent sans.",
+  "The first Stem Fission split downloads its model: 1.8 GB for v1-Small, 4.1 GB for v1-Large.": "La première séparation avec Stem Fission télécharge son modèle : 1,8 Go pour v1-Small, 4,1 Go pour v1-Large.",
+  "These stems were made with %1. Split again for cleaner stems with %2.": "Ces pistes ont été faites avec %1. Sépare à nouveau pour des pistes plus nettes avec %2.",
+  "4-stem model": "Modèle pour 4 pistes",
+  "Stem Fission makes much cleaner stems than Demucs, and wants an NVIDIA graphics card: v1-Small needs about 4 GB of its memory, v1-Large about 8 GB and roughly ten times as long.": "Stem Fission donne des pistes bien plus nettes que Demucs, de préférence avec une carte graphique NVIDIA : v1-Small utilise environ 4 Go de sa mémoire, v1-Large environ 8 Go et prend à peu près dix fois plus de temps.",
+  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Installe Stem Fission dans Dépendances pour des pistes bien plus nettes, de préférence avec une carte graphique NVIDIA. En attendant, les séparations en 4 pistes utilisent Demucs."
 }

@@ -234,5 +234,15 @@
   "There is no guitar stem here to go back to.": "Não há aqui uma faixa de guitarra para onde voltar.",
   "Could not delete %1.": "Não foi possível excluir %1.",
   "This song has no guitar stem. Split it into 6 stems first.": "Esta música não tem faixa de guitarra. Separe-a primeiro em 6 faixas.",
-  "This song is being split again. Divide its guitars after that.": "Esta música está sendo separada de novo. Divida as guitarras depois."
+  "This song is being split again. Divide its guitars after that.": "Esta música está sendo separada de novo. Divida as guitarras depois.",
+  "Stem Fission could not be started (%1).": "Não foi possível iniciar o Stem Fission (%1).",
+  "Stem Fission is ready. 4-stem splits use it now.": "O Stem Fission está pronto. As separações em 4 faixas passam a usá-lo.",
+  "Installing Stem Fission (a few GB now, and a 1.8 GB model on the first split)…": "Instalando o Stem Fission (alguns GB agora e um modelo de 1,8 GB na primeira separação)…",
+  "Cleaner 4-stem splits, on an NVIDIA card": "4 faixas mais limpas, com uma placa NVIDIA",
+  "%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.": "%1% — O Stem Fission é rápido com uma placa de vídeo NVIDIA e muito lento sem ela.",
+  "The first Stem Fission split downloads its model: 1.8 GB for v1-Small, 4.1 GB for v1-Large.": "A primeira separação com o Stem Fission baixa o modelo: 1,8 GB para o v1-Small, 4,1 GB para o v1-Large.",
+  "These stems were made with %1. Split again for cleaner stems with %2.": "Estas faixas foram feitas com %1. Separe de novo para faixas mais limpas com %2.",
+  "4-stem model": "Modelo para 4 faixas",
+  "Stem Fission makes much cleaner stems than Demucs, and wants an NVIDIA graphics card: v1-Small needs about 4 GB of its memory, v1-Large about 8 GB and roughly ten times as long.": "O Stem Fission cria faixas muito mais limpas que o Demucs, de preferência com uma placa de vídeo NVIDIA: o v1-Small usa cerca de 4 GB da memória dela; o v1-Large, cerca de 8 GB e leva umas dez vezes mais tempo.",
+  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Instale o Stem Fission em Dependências para faixas muito mais limpas, de preferência com uma placa de vídeo NVIDIA. Até lá, as separações em 4 faixas usam o Demucs."
 }

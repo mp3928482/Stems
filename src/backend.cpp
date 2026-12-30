@@ -19,6 +19,7 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
       m_downloader(downloader ? downloader : &m_ownDownloader) {
     m_sixStems = QSettings().value("sixStems", false).toBool();
     m_separator->setPreferRoformer(QSettings().value("sixStemModel", "roformer").toString() != "demucs");
+    m_separator->setFourStemChoice(QSettings().value("fourStemModel").toString());
     m_recent = QSettings().value("recent").toStringList();
 
     connect(m_picker, &FilePicker::openSelected, this, &Backend::openUrl);
@@ -126,18 +127,25 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     });
     connect(&m_installer, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
         const bool roformer = m_installName == QLatin1String("RoFormer");
+        const bool stemFission = m_installName == QLatin1String("Stem Fission");
         if (roformer)
             m_separator->setRoformer(Separator::findRoformer());
+        else if (stemFission)
+            m_separator->setStemFission(Separator::findStemFission());
         else
             m_separator->setEngine(Separator::findEngine());
         emit busyChanged();
         emit engineChanged();
         emit sixStemModelChanged();
-        if (status != QProcess::NormalExit || code != 0 || !(roformer ? roformerReady() : engineReady())) {
+        emit fourStemModelChanged();
+        const bool ready = roformer ? roformerReady() : stemFission ? stemFissionReady() : engineReady();
+        if (status != QProcess::NormalExit || code != 0 || !ready) {
             const QStringList lines = m_installLog.split(QRegularExpression("[\r\n]"), Qt::SkipEmptyParts);
             setError(tr("Installing %1 failed: %2").arg(m_installName, lines.mid(qMax(0, lines.size() - 3)).join('\n')));
         } else if (roformer) {
             setNotice(tr("BS-RoFormer SW is ready. 6-stem splits use it now."));
+        } else if (stemFission) {
+            setNotice(tr("Stem Fission is ready. 4-stem splits use it now."));
         } else {
             setNotice(tr("Demucs is installed. Open a song to split it."));
         }
@@ -170,6 +178,16 @@ void Backend::setUseRoformer(bool use) {
     QSettings().setValue("sixStemModel", use ? "roformer" : "demucs");
     emit useRoformerChanged();
     emit sixStemModelChanged();
+    if (m_askKind != AskNone)
+        emit askChanged();
+}
+
+void Backend::setFourStemChoice(const QString &choice) {
+    if (choice == fourStemChoice() || !Separator::fourStemChoices().contains(choice))
+        return;
+    m_separator->setFourStemChoice(choice);
+    QSettings().setValue("fourStemModel", choice);
+    emit fourStemModelChanged();
     if (m_askKind != AskNone)
         emit askChanged();
 }
@@ -215,6 +233,8 @@ bool Backend::askUpgrade() const {
     if (!askHasStems())
         return false;
     const QString made = Separator::splitModel(m_separator->folderFor(m_ask, m_sixStems));
+    if (m_separator->usesStemFission(m_sixStems))
+        return made != Separator::stemFissionModel(true) && made != m_separator->modelFor(false);
     return m_separator->usesRoformer(m_sixStems) && made != Separator::roformerModel();
 }
 
@@ -298,6 +318,8 @@ void Backend::refreshDependencies() {
     const QList<Tool> tools{
         {"demucs", "Demucs", Separator::findEngine(), tr("Splits songs into stems"), {}, true,
          uv, {"tool", "list"}, R"(^demucs v(\S+))"},
+        {"stemfission", "Stem Fission", Separator::findStemFission(), tr("Cleaner 4-stem splits, on an NVIDIA card"), {}, false,
+         uv, {"tool", "list"}, R"(^stem-fission v(\S+))"},
         {"roformer", "RoFormer", Separator::findRoformer(), tr("Cleaner guitar and piano in 6-stem splits"), {}, false,
          uv, {"tool", "list"}, R"(^audio-separator v(\S+))"},
         {"ffmpeg", "ffmpeg", QStandardPaths::findExecutable("ffmpeg"), tr("Reads songs and plays stems"), "omarchy-pkg-add ffmpeg", true,
@@ -455,6 +477,7 @@ void Backend::split(const QString &path, bool replace) {
 void Backend::startSplit(const QString &path, bool six, bool replace) {
     m_splitSong = path;
     m_splitRoformer = m_separator->usesRoformer(six);
+    m_splitStemFission = m_separator->usesStemFission(six);
     m_song = QFileInfo(path).completeBaseName();
     m_separator->start(path, six, replace);
     emit busyChanged();
@@ -679,6 +702,11 @@ QStringList Backend::roformerInstallArguments() {
             "--index", "https://download.pytorch.org/whl/cpu", "--index-strategy", "unsafe-best-match"};
 }
 
+QStringList Backend::stemFissionInstallArguments() {
+    return {"tool", "install", "--force", "--python", "3.12",
+            "git+https://github.com/facebookresearch/stem-fission@68b464ecb92f6d6b60747e52a46279b77e401db5"};
+}
+
 void Backend::startInstall(const QString &name, const QStringList &arguments, const QString &status) {
     const QString uv = findUv();
     if (uv.isEmpty()) {
@@ -706,9 +734,18 @@ void Backend::installRoformer() {
                  tr("Installing BS-RoFormer SW (about 1 GB now, and a 700 MB model on the first split)…"));
 }
 
+void Backend::installStemFission() {
+    if (busy() || stemFissionReady())
+        return;
+    startInstall("Stem Fission", stemFissionInstallArguments(),
+                 tr("Installing Stem Fission (a few GB now, and a 1.8 GB model on the first split)…"));
+}
+
 void Backend::install(const QString &key) {
     if (key == QLatin1String("roformer"))
         installRoformer();
+    else if (key == QLatin1String("stemfission"))
+        installStemFission();
     else if (key == QLatin1String("demucs"))
         installEngine();
 }

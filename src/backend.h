@@ -25,12 +25,19 @@ class Backend : public QObject {
     Q_PROPERTY(bool useRoformer READ useRoformer WRITE setUseRoformer NOTIFY useRoformerChanged)
     // What a 6-stem split would run now: "BS-RoFormer SW" or "Demucs".
     Q_PROPERTY(QString sixStemModel READ sixStemModel NOTIFY sixStemModelChanged)
+    // Stem Fission, a better model for 4-stem splits. Which one they use when
+    // it's installed: "v1-small", "v1-large" or "demucs".
+    Q_PROPERTY(bool stemFissionReady READ stemFissionReady NOTIFY engineChanged)
+    Q_PROPERTY(QString fourStemChoice READ fourStemChoice WRITE setFourStemChoice NOTIFY fourStemModelChanged)
+    // What a 4-stem split would run now: "Stem Fission v1-Small" or "Demucs".
+    Q_PROPERTY(QString fourStemModel READ fourStemModel NOTIFY fourStemModelChanged)
     Q_PROPERTY(bool installing READ installing NOTIFY busyChanged)
     Q_PROPERTY(bool splitting READ splitting NOTIFY busyChanged)
     Q_PROPERTY(bool downloading READ downloading NOTIFY busyChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
     // Whether the split running now uses BS-RoFormer SW (slower, bigger model).
     Q_PROPERTY(bool splittingWithRoformer READ splittingWithRoformer NOTIFY busyChanged)
+    Q_PROPERTY(bool splittingWithStemFission READ splittingWithStemFission NOTIFY busyChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString status READ status NOTIFY progressChanged)
     Q_PROPERTY(QString song READ song NOTIFY busyChanged)
@@ -82,11 +89,16 @@ public:
     bool useRoformer() const { return m_separator->preferRoformer(); }
     void setUseRoformer(bool use);
     QString sixStemModel() const { return Separator::modelLabel(m_separator->modelFor(true)); }
+    bool stemFissionReady() const { return !m_separator->stemFission().isEmpty(); }
+    QString fourStemChoice() const { return m_separator->fourStemChoice(); }
+    void setFourStemChoice(const QString &choice);
+    QString fourStemModel() const { return Separator::modelLabel(m_separator->modelFor(false)); }
     bool installing() const { return m_installer.state() != QProcess::NotRunning; }
     bool splitting() const { return m_separator->running(); }
     bool downloading() const { return m_downloader->running(); }
     bool busy() const { return installing() || splitting() || downloading(); }
     bool splittingWithRoformer() const { return splitting() && m_splitRoformer; }
+    bool splittingWithStemFission() const { return splitting() && m_splitStemFission; }
     double progress() const { return m_progress; }
     QString status() const { return m_status; }
     QString song() const { return m_song; }
@@ -149,7 +161,10 @@ public:
     Q_INVOKABLE void installEngine();
     // Installs audio-separator, for BS-RoFormer SW.
     Q_INVOKABLE void installRoformer();
-    // Installs a program from the Settings list by its key: "demucs" or "roformer".
+    // Installs Stem Fission.
+    Q_INVOKABLE void installStemFission();
+    // Installs a program from the Settings list by its key: "demucs",
+    // "stemfission" or "roformer".
     Q_INVOKABLE void install(const QString &key);
     Q_INVOKABLE void exportMix();
     Q_INVOKABLE void showFolder();
@@ -167,6 +182,9 @@ public:
     // pinned to the release Stems was tested with; audioread is a dependency
     // its newer librosa no longer brings along.
     static QStringList roformerInstallArguments();
+    // The command that installs Stem Fission, at the commit Stems was tested
+    // with: it has no releases. PyPI's PyTorch runs on an NVIDIA card.
+    static QStringList stemFissionInstallArguments();
     static QString findUv();
 
 signals:
@@ -180,6 +198,7 @@ signals:
     void sixStemsChanged();
     void useRoformerChanged();
     void sixStemModelChanged();
+    void fourStemModelChanged();
     void stemsRootChanged();
     void askChanged();
     void sourceChanged();
@@ -217,7 +236,7 @@ private:
     Mixer m_mixer;
     QProcess m_installer;
     QString m_installLog;
-    // What the installer is installing: "Demucs" or "RoFormer".
+    // What the installer is installing: "Demucs", "Stem Fission" or "RoFormer".
     QString m_installName;
     void startInstall(const QString &name, const QStringList &arguments, const QString &status);
     double m_progress = -1;
@@ -229,6 +248,7 @@ private:
     // The song splitting now, and the stem count a download will split into.
     QString m_splitSong;
     bool m_splitRoformer = false;
+    bool m_splitStemFission = false;
     bool m_downloadSix = false;
     QString m_readyFolder, m_readySource;
     bool m_sixStems = false;

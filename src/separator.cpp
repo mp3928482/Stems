@@ -16,11 +16,13 @@
 #include "guitars.h"
 #include "songinfo.h"
 
-Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *parent, const QString &roformer)
+Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *parent, const QString &roformer,
+                     const QString &stemFission)
     : QObject(parent),
       m_root(stemsRoot.isEmpty() ? defaultRoot() : stemsRoot),
       m_engine(demucs.isEmpty() ? findEngine() : demucs),
-      m_roformer(!roformer.isEmpty() ? roformer : demucs.isEmpty() ? findRoformer() : QString()) {
+      m_roformer(!roformer.isEmpty() ? roformer : demucs.isEmpty() ? findRoformer() : QString()),
+      m_stemFission(!stemFission.isEmpty() ? stemFission : demucs.isEmpty() ? findStemFission() : QString()) {
     m_process.setProcessChannelMode(QProcess::MergedChannels);
     // Splitting takes every core it can get; at a lower priority it gives
     // way to the song playing while it works, so playback doesn't stutter.
@@ -32,6 +34,8 @@ Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *p
             m_work.reset();
             emit failed(m_model == roformerModel()
                             ? tr("audio-separator could not be started (%1).").arg(m_roformer)
+                        : isStemFission(m_model)
+                            ? tr("Stem Fission could not be started (%1).").arg(m_stemFission)
                             : tr("Demucs could not be started (%1).").arg(m_engine));
         }
     });
@@ -61,6 +65,24 @@ QString Separator::findRoformer() {
     return QStandardPaths::findExecutable("audio-separator", {QDir::homePath() + "/.local/bin"});
 }
 
+// Stem Fission is run through its Python, to follow its progress.
+QString Separator::stemFissionPython(const QString &program) {
+    const QString real = QFileInfo(program).canonicalFilePath();
+    const QFileInfo python(QFileInfo(real).dir().filePath("python"));
+    return !real.isEmpty() && python.isExecutable() ? python.filePath() : QString();
+}
+
+QString Separator::findStemFission() {
+    QString found = QStandardPaths::findExecutable("stem-fission");
+    if (found.isEmpty())
+        found = QStandardPaths::findExecutable("stem-fission", {QDir::homePath() + "/.local/bin"});
+    return stemFissionPython(found).isEmpty() ? QString() : found;
+}
+
+void Separator::setFourStemChoice(const QString &choice) {
+    m_fourStemChoice = fourStemChoices().contains(choice) ? choice : fourStemChoices().first();
+}
+
 QString Separator::roformerModelDir() {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/stems/models";
 }
@@ -83,6 +105,8 @@ QStringList Separator::roformerArguments(const QString &input, const QString &ou
 QString Separator::modelLabel(const QString &model) {
     if (model == roformerModel())
         return QStringLiteral("BS-RoFormer SW");
+    if (isStemFission(model))
+        return "Stem Fission " + model.mid(int(qstrlen("stem-fission-")));
     if (model.startsWith("htdemucs"))
         return QStringLiteral("Demucs");
     return model;
@@ -231,7 +255,8 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
         return;
     }
     const bool roformer = usesRoformer(sixStems);
-    if (!roformer && m_engine.isEmpty()) {
+    const bool stemFission = usesStemFission(sixStems);
+    if (!roformer && !stemFission && m_engine.isEmpty()) {
         QMetaObject::invokeMethod(this, [this] { emit failed(tr("Demucs, the stem separation engine, isn't installed.")); },
                                   Qt::QueuedConnection);
         return;
@@ -273,6 +298,15 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
         m_process.start(m_roformer, roformerArguments(input, output, roformerModelDir()));
         return;
     }
+    if (stemFission) {
+        const QString script = QDir(m_work->path()).filePath("split.py");
+        QFile::copy(":/engines/stem_fission_split.py", script);
+        const QString output = QDir(m_work->path()).filePath(m_model);
+        m_process.start(stemFissionPython(m_stemFission),
+                        {"-u", script, QFileInfo(input).absoluteFilePath(), output,
+                         m_model.mid(int(qstrlen("stem-fission-")))});
+        return;
+    }
     m_process.start(m_engine, {"-d", "cpu", "-n", m_model, "-o", m_work->path(),
                                "--filename", "{stem}.{ext}", QFileInfo(input).absoluteFilePath()});
 }
@@ -285,8 +319,8 @@ void Separator::cancel() {
 }
 
 QString Separator::splittingStatus() const {
-    // BS-RoFormer is the slow one, so it says which model is at work.
-    return m_model == roformerModel() ? tr("Splitting with %1…").arg(modelLabel(m_model)) : tr("Splitting…");
+    // Anything but Demucs says which model is at work.
+    return !m_model.startsWith("htdemucs") ? tr("Splitting with %1…").arg(modelLabel(m_model)) : tr("Splitting…");
 }
 
 void Separator::handleOutput() {

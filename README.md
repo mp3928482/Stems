@@ -8,6 +8,13 @@ is doing. Open an MP3 (or FLAC, WAV, OGG, M4A…), or paste a YouTube link, and
 [Demucs](https://github.com/adefossez/demucs) separates it into vocals, drums,
 bass and everything else. Choose **6 stems** to also get guitar and piano.
 
+For 4 stems, Stems uses Meta's
+[Stem Fission](https://github.com/facebookresearch/stem-fission) when it's
+installed: a newer model with much cleaner stems than Demucs. It wants an
+NVIDIA graphics card, and comes in two sizes: **v1-Small** (the default) needs
+about 4 GB of the card's memory, **v1-Large** about 8 GB. Without it, 4 stems
+come from Demucs.
+
 For 6 stems, Stems uses [BS-RoFormer SW](https://mvsep.com/news/64) when it's
 installed: a newer model, run through
 [audio-separator](https://github.com/nomadkaraoke/python-audio-separator),
@@ -17,9 +24,11 @@ slower: on a CPU a split takes three to eight times as long as the song, but
 with an NVIDIA graphics card it takes under a minute (see
 [Splitting on a GPU](#splitting-on-a-gpu)). Install
 it from Settings (`,`), under Dependencies, and pick the 6-stem model there.
+Stem Fission doesn't separate guitar or piano, so it's only for 4 stems.
+
 Each stems folder records the model that made it in `split.json`, and opening
-a song whose 6 stems came from Demucs offers to split it again with
-BS-RoFormer SW.
+a song whose stems came from Demucs offers to split it again with the better
+model.
 
 A link is downloaded with [yt-dlp](https://github.com/yt-dlp/yt-dlp), just the
 audio and without re-encoding, into `~/Music/Stems/Downloads/`, then split like
@@ -106,10 +115,10 @@ straight to the mixer. Your original file is never changed.
 Switching between 4 and 6 stems with a song open loads its other split, or
 asks to make one.
 
-Settings (`,`) sets where stems go, picks the 6-stem model, and lists the
-programs Stems uses (Demucs, RoFormer, ffmpeg, uv, yt-dlp), with their
-versions and how to install any that are missing. The command line uses the
-same folder and model.
+Settings (`,`) sets where stems go, picks the 4-stem and 6-stem models, and
+lists the programs Stems uses (Demucs, Stem Fission, RoFormer, ffmpeg, uv,
+yt-dlp), with their versions and how to install any that are missing. The
+command line uses the same folder and models.
 
 ## Install
 
@@ -143,6 +152,22 @@ uv tool install demucs --python 3.12 --with 'torch==2.8.*' --with 'torchaudio==2
 That is a CPU-only PyTorch, about 1 GB, installed in your home folder. The
 first split also downloads the model, about 80 MB. On a laptop-class CPU,
 splitting takes roughly as long as the song.
+
+Stem Fission is optional. **Install** next to it in Settings runs:
+
+```sh
+uv tool install --force --python 3.12 \
+  git+https://github.com/facebookresearch/stem-fission@68b464ecb92f6d6b60747e52a46279b77e401db5
+```
+
+It takes about 5.5 GB of disk with its CUDA PyTorch, so nothing more is needed
+to run it on an NVIDIA card. The first split with each model downloads it, 1.8 GB
+for v1-Small and 4.1 GB for v1-Large, into `~/.cache/torch/hub/checkpoints/`.
+On an RTX 5070 a four-minute song takes about 20 seconds with v1-Small and
+three minutes with v1-Large, which can run out of memory on a 12 GB card when
+other programs are using it.
+Stem Fission's stems can peak above full scale; when one would clip, all four
+are turned down by the same amount, so the balance stays the same.
 
 BS-RoFormer SW is optional. **Install** next to RoFormer in Settings runs:
 
@@ -223,6 +248,7 @@ Every command works without a display, takes `--json`, and exits 0 or 1:
 ```sh
 stems check                                   # Is Demucs installed?
 stems split song.mp3 [--six]                  # Split into ~/Music/Stems/Artist/Song/
+stems split song.mp3 --model v1-large         # 4 stems with Stem Fission v1-Large (or v1-small, demucs)
 stems split song.mp3 --six --model demucs     # 6 stems with Demucs instead of BS-RoFormer SW
 stems split 'https://youtu.be/…'              # Download the audio, then split it
 stems guitars ~/Music/Stems/song [--join]     # Divide the guitar stem into its guitars

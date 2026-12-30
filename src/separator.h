@@ -7,8 +7,9 @@
 
 class QTemporaryDir;
 
-// Splits one song into stems by running Demucs, or for 6 stems BS-RoFormer SW
-// through audio-separator when it's installed and chosen, and knows where
+// Splits one song into stems by running Demucs, or a better model when it's
+// installed and chosen: Stem Fission for 4 stems, BS-RoFormer SW (through
+// audio-separator) for 6. Also knows where
 // stems live: one folder per song, filed under its artist, in ~/Music/Stems
 // (or the folder set in Settings), holding vocals.wav, drums.wav and the rest, and split.json naming
 // the model that made them. The original file is only ever read.
@@ -17,10 +18,10 @@ class Separator : public QObject {
 
 public:
     // With no Demucs given, both programs are looked for. A Demucs given
-    // (a test's stand-in) comes with no audio-separator unless one is given
-    // too, so a real one on the machine never runs in its place.
+    // (a test's stand-in) comes with no audio-separator or Stem Fission unless
+    // they're given too, so a real one on the machine never runs in its place.
     explicit Separator(const QString &stemsRoot = {}, const QString &demucs = {}, QObject *parent = nullptr,
-                       const QString &roformer = {});
+                       const QString &roformer = {}, const QString &stemFission = {});
     ~Separator() override;
 
     QString stemsRoot() const { return m_root; }
@@ -36,8 +37,21 @@ public:
     void setPreferRoformer(bool prefer) { m_preferRoformer = prefer; }
     // Whether a split of this many stems would run BS-RoFormer SW now.
     bool usesRoformer(bool sixStems) const { return sixStems && m_preferRoformer && !m_roformer.isEmpty(); }
+    // The stem-fission program, which 4 stems use when it's installed.
+    QString stemFission() const { return m_stemFission; }
+    void setStemFission(const QString &path) { m_stemFission = path; }
+    // What 4-stem splits use when Stem Fission is installed: "v1-small" (the
+    // default), "v1-large" or "demucs". Anything else counts as the default.
+    QString fourStemChoice() const { return m_fourStemChoice; }
+    void setFourStemChoice(const QString &choice);
+    static QStringList fourStemChoices() { return {"v1-small", "v1-large", "demucs"}; }
+    // Whether a split of this many stems would run Stem Fission now.
+    bool usesStemFission(bool sixStems) const { return !sixStems && m_fourStemChoice != "demucs" && !m_stemFission.isEmpty(); }
     // The model a split of this many stems would use now.
-    QString modelFor(bool sixStems) const { return usesRoformer(sixStems) ? roformerModel() : model(sixStems); }
+    QString modelFor(bool sixStems) const {
+        return usesRoformer(sixStems) ? roformerModel()
+             : usesStemFission(sixStems) ? stemFissionModel(m_fourStemChoice == "v1-large") : model(sixStems);
+    }
     bool running() const { return m_process.state() != QProcess::NotRunning; }
 
     // The stems folder a song splits into: Artist/Title, or just the title
@@ -52,6 +66,9 @@ public:
 
     static QString findEngine();
     static QString findRoformer();
+    // The stem-fission program, if the Python it's installed with is beside it.
+    static QString findStemFission();
+    static QString stemFissionPython(const QString &program);
     // Where stems go: the folder chosen in Settings, else builtinRoot().
     static QString defaultRoot();
     static QString builtinRoot();
@@ -60,11 +77,15 @@ public:
     // with much cleaner guitar and piano than htdemucs_6s, at roughly three
     // times the song's length on a CPU.
     static QString roformerModel() { return QStringLiteral("BS-Roformer-SW"); }
+    // Stem Fission (Meta): vocals, drums, bass, other. v1-Large is the better
+    // and far slower one; both want an NVIDIA card (about 4 and 8 GB).
+    static QString stemFissionModel(bool large) { return large ? "stem-fission-v1-Large" : "stem-fission-v1-Small"; }
+    static bool isStemFission(const QString &model) { return model.startsWith("stem-fission-"); }
     // Where audio-separator keeps the model (about 700 MB), so it's
     // downloaded once rather than to /tmp on every boot.
     static QString roformerModelDir();
     static QStringList roformerArguments(const QString &input, const QString &outputDir, const QString &modelDir);
-    // A model's name for people: "BS-RoFormer SW", "Demucs".
+    // A model's name for people: "BS-RoFormer SW", "Stem Fission v1-Small", "Demucs".
     static QString modelLabel(const QString &model);
     // The model a stems folder was split with: what its split.json says, else
     // the Demucs model its name implies (every split before split.json was
@@ -98,6 +119,8 @@ private:
     QString m_root;
     QString m_engine;
     QString m_roformer;
+    QString m_stemFission;
+    QString m_fourStemChoice = QStringLiteral("v1-small");
     bool m_preferRoformer = true;
     QString m_marker;
     QString m_target;
