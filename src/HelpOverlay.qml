@@ -51,49 +51,64 @@ Rectangle {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(parent.width - 48, grid.implicitWidth + 56)
-        height: Math.min(parent.height - 48, column.implicitHeight + 48)
+        width: Math.min(parent.width - 48, grid.implicitWidth + 48 + 20)
+        height: Math.min(parent.height - 48, title.implicitHeight + 16 + grid.implicitHeight + 48)
         radius: theme.radius
         color: "#17171a"
         border.color: "#2a2a30"
 
         ColumnLayout {
-            id: column
             anchors.fill: parent
             anchors.margins: 24
             spacing: 16
 
             Label {
+                id: title
                 text: qsTr("Keyboard shortcuts")
                 font.pixelSize: 18
                 font.weight: Font.DemiBold
             }
 
-            GridLayout {
-                id: grid
-                columns: 2
-                columnSpacing: 28
-                rowSpacing: 7
-                Repeater {
-                    model: overlay.keys
-                    delegate: Label {
-                        required property var modelData
-                        required property int index
-                        Layout.row: index
-                        Layout.column: 0
-                        text: modelData[0]
-                        color: theme.accent
-                        font.weight: Font.DemiBold
+            // More rows than a small window has room for, so they scroll.
+            ScrollView {
+                id: scroll
+                objectName: "helpScroll"
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                contentWidth: availableWidth
+                clip: true
+                ScrollBar.vertical.policy: contentHeight > height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+
+                GridLayout {
+                    id: grid
+                    // Room for the scroll bar beside the text.
+                    width: scroll.availableWidth - 20
+                    columns: 2
+                    columnSpacing: 28
+                    rowSpacing: 7
+                    Repeater {
+                        model: overlay.keys
+                        delegate: Label {
+                            required property var modelData
+                            required property int index
+                            Layout.row: index
+                            Layout.column: 0
+                            text: modelData[0]
+                            color: theme.accent
+                            font.weight: Font.DemiBold
+                        }
                     }
-                }
-                Repeater {
-                    model: overlay.keys
-                    delegate: Label {
-                        required property var modelData
-                        required property int index
-                        Layout.row: index
-                        Layout.column: 1
-                        text: modelData[1]
+                    Repeater {
+                        model: overlay.keys
+                        delegate: Label {
+                            required property var modelData
+                            required property int index
+                            Layout.row: index
+                            Layout.column: 1
+                            Layout.fillWidth: true
+                            wrapMode: Text.WordWrap
+                            text: modelData[1]
+                        }
                     }
                 }
             }

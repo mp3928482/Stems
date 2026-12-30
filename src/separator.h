@@ -60,6 +60,11 @@ public:
              : usesRoformer(sixStems) ? roformerModel()
              : usesStemFission(sixStems) ? stemFissionModel(m_fourStemChoice == "v1-large") : model(sixStems);
     }
+    // Whether anything that's installed can split into this many stems. Demucs
+    // isn't needed when a better model does the work.
+    bool canSplit(bool sixStems) const {
+        return usesRoformer(sixStems) || usesStemFission(sixStems) || !m_engine.isEmpty();
+    }
     bool running() const { return m_process.state() != QProcess::NotRunning; }
     // The model at work now: one of the two when a split uses both.
     QString stepModel() const { return m_step; }

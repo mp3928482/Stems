@@ -15,7 +15,7 @@ file is never changed. Every command takes `--json`, prints one JSON object
 on stdout, exits 0 or 1, and writes progress and errors to stderr.
 
 ```sh
-stems check --json                      # is Demucs installed? where do stems go?
+stems check --json                      # can it split? with what? where do stems go?
 stems split song.mp3 --json             # -> {"ok":true,"folder":...,"stems":[{"name","path"}]}
 stems split song.mp3 --model v1-large --json  # 4 stems with Stem Fission v1-Large (best, slower);
                                         # v1-small is the default when installed, or demucs
@@ -45,8 +45,9 @@ stems open song.mp3                     # the GUI, to listen and solo/mute by ha
   downloads 1.8 or 4.1 GB. If v1-Large runs out of memory, try v1-small.
 - 6 stems with both installed take about a minute on an NVIDIA card; v1-Small
   is always the one used, so `--six` doesn't take `--model v1-…`.
-- If `check` fails because Demucs is missing, the error shows the `uv`
-  command that installs it; ask before running it (about 1 GB download).
+- `check` fails when no model is installed, or ffmpeg is missing. The
+  error shows the `uv` command that installs Demucs; ask before running it
+  (about 1 GB download).
   `check` shows the commands for Stem Fission and audio-separator the same way.
 - Links are downloaded with yt-dlp (`stems check` shows whether it's there).
   Playlists are not expanded: only the linked video is downloaded.

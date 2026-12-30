@@ -113,6 +113,10 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
         settings.setValue("countInBeats", m_mixer.countInBeats());
     });
 
+    for (const auto change : {&Backend::engineChanged, &Backend::sixStemsChanged, &Backend::sixStemModelChanged,
+                              &Backend::fourStemModelChanged})
+        connect(this, change, this, &Backend::canSplitChanged);
+
     m_installer.setProcessChannelMode(QProcess::MergedChannels);
     connect(&m_installer, &QProcess::readyRead, this, [this] {
         m_installLog += QString::fromUtf8(m_installer.readAll());
@@ -318,8 +322,11 @@ void Backend::refreshDependencies() {
         QString pattern;
     };
     const QString uv = findUv();
+    // Demucs is only needed for a stem count that no other model covers.
+    const bool needsDemucs = m_separator->modelFor(false) == Separator::model(false)
+        || m_separator->modelFor(true) == Separator::model(true);
     const QList<Tool> tools{
-        {"demucs", "Demucs", Separator::findEngine(), tr("Splits songs into stems"), {}, true,
+        {"demucs", "Demucs", Separator::findEngine(), tr("Splits songs into stems"), {}, needsDemucs,
          uv, {"tool", "list"}, R"(^demucs v(\S+))"},
         {"stemfission", "Stem Fission", Separator::findStemFission(), tr("Cleaner splits, on an NVIDIA card"), {}, false,
          uv, {"tool", "list"}, R"(^stem-fission v(\S+))"},
@@ -397,30 +404,40 @@ void Backend::openUrl(const QUrl &url) {
         openPath(url.toString());
 }
 
+bool Backend::checkCanSplit(bool six) {
+    if (m_separator->canSplit(six))
+        return true;
+    setError(tr("Demucs, the stem separation engine, isn't installed. Press I to install it."));
+    return false;
+}
+
 void Backend::openLink(const QString &link) {
+    downloadLink(link, m_sixStems);
+}
+
+bool Backend::downloadLink(const QString &link, bool six) {
     if (!Downloader::isLink(link)) {
         setError(tr("%1 isn't a web link.").arg(link.trimmed().left(200)));
-        return;
+        return false;
     }
     if (m_downloader->tool().isEmpty()) {
         setError(tr("Downloading from a link needs yt-dlp. Install it with: omarchy-pkg-add yt-dlp"));
-        return;
+        return false;
     }
-    // Without Demucs the download would only end in the same error.
-    if (!engineReady()) {
-        setError(tr("Demucs, the stem separation engine, isn't installed. Press I to install it."));
-        return;
-    }
+    // With nothing to split it, the download would only end in the same error.
+    if (!checkCanSplit(six))
+        return false;
     setError({});
     // One job at a time; the rest wait their turn, in order.
     if (busy()) {
-        enqueue({link.trimmed(), m_sixStems, false});
-        return;
+        enqueue({link.trimmed(), six, false});
+        return true;
     }
-    m_downloadSix = m_sixStems;
+    m_downloadSix = six;
     m_song = QUrl(link.trimmed()).host();
     m_downloader->start(link);
     emit busyChanged();
+    return true;
 }
 
 QString Backend::clipboardLink() const {
@@ -464,10 +481,8 @@ void Backend::openPath(const QString &path) {
 }
 
 void Backend::split(const QString &path, bool replace) {
-    if (!engineReady()) {
-        setError(tr("Demucs, the stem separation engine, isn't installed. Press I to install it."));
+    if (!checkCanSplit(m_sixStems))
         return;
-    }
     // One job at a time; the rest wait their turn, in order.
     if (busy()) {
         enqueue({path, m_sixStems, replace});
@@ -502,9 +517,10 @@ void Backend::startNext() {
         const Job job = m_queue.takeFirst();
         emit queueChanged();
         if (Downloader::isLink(job.target)) {
-            openLink(job.target);
-            // The stem count picked when the link was queued, not now.
-            m_downloadSix = job.six;
+            // The stem count picked when the link was queued, not now. A link
+            // that can't be downloaded any more mustn't hold up the rest.
+            if (!downloadLink(job.target, job.six))
+                startNext();
         } else if (QFileInfo(job.target).isFile()) {
             startSplit(job.target, job.six, job.replace);
         } else {

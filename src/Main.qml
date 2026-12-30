@@ -212,7 +212,7 @@ ApplicationWindow {
     Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: backend.toggleGuitars() }
     Shortcut { sequence: "F"; context: Qt.ApplicationShortcut; onActivated: backend.showFolder() }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: recentMenu.toggle() }
-    Shortcut { sequence: "I"; context: Qt.ApplicationShortcut; enabled: !backend.engineReady; onActivated: backend.installEngine() }
+    Shortcut { sequence: "I"; context: Qt.ApplicationShortcut; enabled: !backend.canSplit; onActivated: backend.installEngine() }
     Shortcut { sequence: "T"; context: Qt.ApplicationShortcut; onActivated: backend.switchStems(!backend.sixStems) }
     Shortcut { sequences: [",", "Ctrl+,"]; context: Qt.ApplicationShortcut; onActivated: settingsDialog.open() }
     Shortcut { sequences: ["Up", "K"]; context: Qt.ApplicationShortcut; onActivated: mixer.selected = mixer.selected - 1 }
@@ -593,13 +593,13 @@ ApplicationWindow {
                         }
                     }
 
-                    // Without Demucs there's nothing to split with; say so and offer to fix it.
+                    // With no model for this many stems, say so and offer Demucs.
                     Rectangle {
                         id: enginePanel
                         Layout.fillWidth: true
                         Layout.preferredHeight: engineColumn.implicitHeight + 40
                         implicitHeight: engineColumn.implicitHeight + 40
-                        visible: !backend.engineReady
+                        visible: !backend.canSplit
                         radius: theme.radius
                         color: win.panel
                         border.color: win.line

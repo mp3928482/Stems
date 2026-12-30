@@ -7,6 +7,9 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QQmlContext>
+#include <QQuickItem>
+#include <QQuickView>
 #include <QtTest>
 #include <cmath>
 #include <unistd.h>
@@ -832,14 +835,110 @@ exit 1
         QTemporaryDir dir;
         write(dir.filePath("Tune.mp3"), "x");
         FakePicker picker;
-        Separator separator(dir.filePath("Stems"));
+        // A Demucs is given and taken away, so no real program is found.
+        Separator separator(dir.filePath("Stems"), "/bin/false");
         separator.setEngine({});
         Backend backend(&picker, &separator);
+        backend.setSixStems(false);
         QVERIFY(!backend.engineReady());
+        QVERIFY(!backend.canSplit());
         backend.openPath(dir.filePath("Tune.mp3"));
         backend.splitAgain();
         QVERIFY(backend.error().contains("Demucs"));
         QVERIFY(!backend.splitting());
+    }
+
+    void backendSplitsWithoutDemucsWhenAnotherModelCan()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, {}, fakeStemFission(dir));
+        separator.setEngine({});
+        Downloader downloader(dir.filePath("Downloads"), fakeDownloader(dir));
+        Backend backend(&picker, &separator, &downloader);
+        backend.setSixStems(false);
+        QVERIFY(backend.canSplit());
+        backend.openPath(dir.filePath("Tune.mp3"));
+        backend.splitAgain();
+        QCOMPARE(backend.error(), QString());
+        QTRY_VERIFY_WITH_TIMEOUT(Separator::isStemsFolder(dir.filePath("Stems/Tune")), 5000);
+        QTRY_VERIFY(!backend.busy());
+
+        // Stem Fission makes 4 stems; 6 still need something else.
+        QSignalSpy changed(&backend, &Backend::canSplitChanged);
+        backend.setSixStems(true);
+        QVERIFY(!changed.isEmpty());
+        QVERIFY(!backend.canSplit());
+        backend.openLink("https://example.com/watch");
+        QVERIFY(backend.error().contains("Demucs"));
+        QVERIFY(!backend.busy());
+        // The link is fine for 4.
+        backend.setSixStems(false);
+        backend.openLink("https://example.com/watch");
+        QCOMPARE(backend.error(), QString());
+        QVERIFY(backend.downloading());
+        backend.cancel();
+        QTRY_VERIFY(!backend.busy());
+    }
+
+    void backendQueueSurvivesALinkItCannotDownload()
+    {
+        QTemporaryDir dir;
+        for (const char *name : {"One.mp3", "Two.mp3"})
+            write(dir.filePath(name), "x");
+        FakePicker picker;
+        const QString demucs = script(dir, "demucs", R"(
+for last; do :; done
+case "$last" in *One*) sleep 1;; esac
+out=""; model=""
+while [ $# -gt 1 ]; do case "$1" in -o) out="$2"; shift;; -n) model="$2"; shift;; esac; shift; done
+mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$model/$s.wav"; done
+)");
+        // 6 stems come from Demucs too, until it's gone.
+        Separator separator(dir.filePath("Stems"), demucs, nullptr, {}, fakeStemFission(dir));
+        Downloader downloader(dir.filePath("Downloads"), fakeDownloader(dir));
+        Backend backend(&picker, &separator, &downloader);
+        separator.setFourStemChoice("demucs");
+        backend.setSixStems(false);
+        backend.openPath(dir.filePath("One.mp3"));
+        backend.splitAgain();
+        backend.setSixStems(true);
+        backend.openLink("https://example.com/watch");
+        backend.setSixStems(false);
+        backend.openPath(dir.filePath("Two.mp3"));
+        backend.splitAgain();
+        QCOMPARE(backend.queued(), 2);
+        // By the link's turn nothing makes 6 stems; Two still gets its split.
+        separator.setEngine({});
+        separator.setFourStemChoice("v1-small");
+        QTRY_VERIFY_WITH_TIMEOUT(Separator::isStemsFolder(dir.filePath("Stems/Two")), 10000);
+        QCOMPARE(backend.queued(), 0);
+        QVERIFY(backend.error().contains("Demucs"));
+        QTRY_VERIFY(!backend.busy());
+    }
+
+    void helpOverlayShowsEveryShortcut()
+    {
+        QTemporaryDir dir;
+        Theme theme(dir.path());
+        for (const QSize size : {QSize(1100, 720), QSize(720, 480)}) {
+            QQuickView view;
+            view.rootContext()->setContextProperty("theme", &theme);
+            view.setResizeMode(QQuickView::SizeRootObjectToView);
+            view.resize(size);
+            view.setSource(QUrl("qrc:/HelpOverlay.qml"));
+            QCOMPARE(view.status(), QQuickView::Ready);
+            view.show();
+            auto *scroll = view.rootObject()->findChild<QQuickItem *>("helpScroll");
+            QVERIFY(scroll);
+            // The list stays inside the window, and all of it can be reached.
+            const QRectF box = scroll->mapRectToItem(view.rootObject(), QRectF(0, 0, scroll->width(), scroll->height()));
+            QVERIFY2(box.top() >= 0 && box.bottom() <= size.height(), qPrintable(QString("%1..%2").arg(box.top()).arg(box.bottom())));
+            auto *list = scroll->property("contentItem").value<QQuickItem *>();
+            QVERIFY(list);
+            QTRY_VERIFY(list->property("contentHeight").toDouble() > 35 * 15);
+        }
     }
 
     void pitchShifterMovesPitchNotTempo()

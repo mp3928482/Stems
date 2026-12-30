@@ -18,6 +18,8 @@
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(bool engineReady READ engineReady NOTIFY engineChanged)
+    // Whether the stem count picked now can be split at all, by any model.
+    Q_PROPERTY(bool canSplit READ canSplit NOTIFY canSplitChanged)
     // audio-separator, which runs BS-RoFormer SW for cleaner 6-stem splits.
     Q_PROPERTY(bool roformerReady READ roformerReady NOTIFY engineChanged)
     // 6-stem splits use BS-RoFormer SW when it's installed, unless this is
@@ -86,6 +88,7 @@ public:
     ~Backend() override;
 
     bool engineReady() const { return !m_separator->engine().isEmpty(); }
+    bool canSplit() const { return m_separator->canSplit(m_sixStems); }
     bool roformerReady() const { return !m_separator->roformer().isEmpty(); }
     bool useRoformer() const { return m_separator->preferRoformer(); }
     void setUseRoformer(bool use);
@@ -190,6 +193,7 @@ public:
 
 signals:
     void engineChanged();
+    void canSplitChanged();
     void busyChanged();
     void progressChanged();
     void errorChanged();
@@ -217,6 +221,10 @@ private:
         bool six = false;
         bool replace = false;
     };
+    // Says what's missing, and answers false, when that many stems can't be split.
+    bool checkCanSplit(bool six);
+    // Starts or queues a download; false when it can't be done at all.
+    bool downloadLink(const QString &link, bool six);
     // Splits now, or after the job that's running.
     void split(const QString &path, bool replace);
     void startSplit(const QString &path, bool six, bool replace);

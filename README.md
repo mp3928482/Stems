@@ -145,8 +145,9 @@ gets the new package. It stops when tracked files have local changes.
 Arguments are passed through to `makepkg`, so `bin/update --noconfirm` works.
 Pacman still asks for your password when it replaces the package.
 
-Splitting needs Demucs. If it's missing, Stems says so and offers to install
-it (press **I**), which runs:
+Splitting needs Demucs, or one of the better models below for the stems it
+makes. If nothing can do the split, Stems says so and offers to install Demucs
+(press **I**), which runs:
 
 ```sh
 uv tool install demucs --python 3.12 --with 'torch==2.8.*' --with 'torchaudio==2.8.*' \
@@ -238,7 +239,7 @@ your system (`omarchy-update`).
 | `,` | Settings |
 | `G` | Divide the guitar stem into its guitars, or join them |
 | `F` | Show the stems folder |
-| `I` | Install Demucs |
+| `I` | Install Demucs, when nothing else can split |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo or redo a mix change |
 | `Esc` | Cancel the download or the split |
 | `?` | Show every shortcut |
@@ -251,7 +252,7 @@ Click or drag on a waveform to seek.
 Every command works without a display, takes `--json`, and exits 0 or 1:
 
 ```sh
-stems check                                   # Is Demucs installed?
+stems check                                   # What splits songs here, and what's missing
 stems split song.mp3 [--six]                  # Split into ~/Music/Stems/Artist/Song/
 stems split song.mp3 --model v1-large         # 4 stems with Stem Fission v1-Large (or v1-small, demucs)
 stems split song.mp3 --six --model roformer   # 6 stems with BS-RoFormer SW alone (or demucs)

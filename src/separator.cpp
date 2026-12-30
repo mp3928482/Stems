@@ -268,7 +268,7 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
     }
     const bool roformer = usesRoformer(sixStems);
     const bool stemFission = usesStemFission(sixStems);
-    if (!roformer && !stemFission && m_engine.isEmpty()) {
+    if (!canSplit(sixStems)) {
         QMetaObject::invokeMethod(this, [this] { emit failed(tr("Demucs, the stem separation engine, isn't installed.")); },
                                   Qt::QueuedConnection);
         return;
