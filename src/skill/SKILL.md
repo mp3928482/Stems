@@ -25,6 +25,9 @@ stems split song.mp3 --six --model demucs --json  # 6 stems with Demucs (rougher
 stems split 'https://www.youtube.com/watch?v=…' --json  # downloads the audio with yt-dlp
                                         # into ~/Music/Stems/Downloads, then splits it;
                                         # the result also has "download": <audio file>
+stems split song.mp3 --on legion --json # split on another computer over ssh; stems come back here
+                                        # (--on local overrides the app's setting)
+stems check --on legion --json          # what splitting there needs, step by step
 stems guitars "<folder>" --json         # divide guitar.wav into guitar-left, -center, -right
                                         # by stereo position; --join undoes it
 stems mix "<folder>" --mute vocals -o karaoke.wav --json
@@ -49,6 +52,11 @@ stems open song.mp3                     # the GUI, to listen and solo/mute by ha
   error shows the `uv` command that installs Demucs; ask before running it
   (about 1 GB download).
   `check` shows the commands for Stem Fission and audio-separator the same way.
+- Splits run on another computer when the app is set to, which `check` shows as
+  `"splitOn"` and `split` results as `"on"`. When it can't be reached, the
+  error says so: ask before splitting with `--on local` instead, which can be
+  very slow. Setup problems come with the command that fixes them; let the
+  user run it.
 - Links are downloaded with yt-dlp (`stems check` shows whether it's there).
   Playlists are not expanded: only the linked video is downloaded.
 - `guitars` fails when all the guitars share one place in the mix. In `mix`,

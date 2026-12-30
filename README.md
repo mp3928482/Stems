@@ -201,8 +201,34 @@ installed, so nothing else changes. The download is a few GB. **Install** in
 Settings puts the CPU build back, so run the command above again after using
 it.
 
-To split a whole library faster, split on the machine with the card and copy
-the stems folders to the other: each folder holds everything Stems needs.
+### Splitting on another computer
+
+A computer without a good graphics card can have its songs split by one that
+has: a mini PC in the music room, say, and the desktop in the study. Both need
+Stems. The models only have to be on the one that splits, and nobody has to be
+using Stems there.
+
+1. Make sure you can log in to the other computer with ssh and a key, from the
+   one you play on: `ssh legion` should work without a password. If not,
+   `ssh-copy-id legion` sets that up.
+2. In Settings (`,`), under **Split on**, enter its ssh name and press
+   **Test**. It goes through everything a split needs, and says what's in the
+   way and how to fix it.
+3. Pick it instead of **This computer**.
+
+The song is sent over, split with the models you picked, and the stems come
+back into your own stems folder. Nothing is kept there, and nothing runs there
+in between. It stays awake during a split, and does one split at a time on its
+graphics card, whichever computer asked. The stems travel as FLAC, a third of
+the size with exactly the same sound, and are WAV files here as usual.
+
+When it can't be reached, Stems asks whether to try again, split here instead,
+or wake it up. Waking needs Wake-on-LAN turned on in its BIOS, a network cable,
+and its network address in Settings, which Test fills in. A computer that wakes
+up in Windows can't split songs.
+
+It uses your own ssh settings, never asks for or keeps a password, and opens no
+new port. The other computer never gets to see the song's name.
 
 Links need yt-dlp, which the package installs. YouTube changes often enough
 that an old yt-dlp stops working; if downloads start failing, update it with
@@ -256,6 +282,8 @@ stems check                                   # What splits songs here, and what
 stems split song.mp3 [--six]                  # Split into ~/Music/Stems/Artist/Song/
 stems split song.mp3 --model v1-large         # 4 stems with Stem Fission v1-Large (or v1-small, demucs)
 stems split song.mp3 --six --model roformer   # 6 stems with BS-RoFormer SW alone (or demucs)
+stems split song.mp3 --on legion              # Split on another computer (local: on this one)
+stems check --on legion                       # Test everything that needs
 stems split 'https://youtu.be/…'              # Download the audio, then split it
 stems guitars ~/Music/Stems/song [--join]     # Divide the guitar stem into its guitars
 stems mix ~/Music/Stems/song --mute vocals -o karaoke.wav

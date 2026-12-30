@@ -10,19 +10,27 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QSettings>
+#include <QSocketNotifier>
 #include <QStandardPaths>
+#include <csignal>
 #include <cstdio>
+#include <fcntl.h>
+#include <functional>
+#include <unistd.h>
 
 #include "backend.h"
 #include "downloader.h"
 #include "guitars.h"
 #include "mixer.h"
+#include "remotecheck.h"
 #include "separator.h"
+#include "worker.h"
 
 namespace {
 const char *Usage = R"(Usage:
   stems [open] [FILE]                 Open the app, optionally with a song or stems folder
-  stems check [--json]                Report what splits songs here, and what's missing
+  stems check [--on HOST] [--json]    Report what splits songs here, and what's missing;
+                                      --on tests another computer for splitting there
   stems split FILE [--six] [--model M] [--json]
                                       Split a song into ~/Music/Stems/ARTIST/SONG;
                                       4 stems use Stem Fission when it's installed;
@@ -30,6 +38,9 @@ const char *Usage = R"(Usage:
                                       with both (--model v1-small, v1-large or
                                       demucs for 4; --model roformer, for it
                                       alone, or demucs for 6)
+  stems split FILE --on HOST          Split on another computer with Stems, over ssh;
+                                      the stems come back here. --on local splits
+                                      here whatever the settings say
   stems split URL [--six] [--json]    Download a YouTube (or other) link's audio with
                                       yt-dlp into ~/Music/Stems/Downloads, then split it
   stems guitars FOLDER [--join] [--json]
@@ -39,6 +50,7 @@ const char *Usage = R"(Usage:
                                       Render a mix of a stems folder to a WAV file;
                                       --saved starts from the mix saved in the app,
                                       --cents shifts the pitch (-100 to 100)
+  stems worker                        What the other computer runs for --on; not for people
   stems skill install                 Install the agent skill to ~/.claude/skills/stems
 )";
 
@@ -48,6 +60,7 @@ struct Options {
     bool six = false;
     bool join = false;
     QString model;
+    QString on;
     bool saved = false;
     int cents = 0;
     bool hasCents = false;
@@ -75,6 +88,11 @@ Options parse(const QStringList &arguments) {
             options.model = value().toLower();
             if (options.error.isEmpty() && options.model != "roformer" && !Separator::fourStemChoices().contains(options.model))
                 options.error = QStringLiteral("--model takes demucs, v1-small, v1-large or roformer");
+        }
+        else if (a == "--on") {
+            options.on = value();
+            if (options.error.isEmpty() && !SshLink::isHost(options.on))
+                options.error = QStringLiteral("--on takes a computer's ssh name, such as legion, or local");
         }
         else if (a == "--cents") {
             bool ok = false;
@@ -120,7 +138,65 @@ QJsonArray stemsJson(const QString &folder) {
     return stems;
 }
 
+// Runs until the loop is told to stop, and lets Ctrl+C and a closed terminal
+// stop the work properly first, so nothing is left running or half written.
+int quitPipe[2] = {-1, -1};
+void onQuitSignals(QObject *owner, const std::function<void()> &stop) {
+    if (::pipe2(quitPipe, O_CLOEXEC | O_NONBLOCK) != 0)
+        return;
+    auto *notifier = new QSocketNotifier(quitPipe[0], QSocketNotifier::Read, owner);
+    QObject::connect(notifier, &QSocketNotifier::activated, owner, [stop, notifier] {
+        notifier->setEnabled(false);
+        stop();
+    });
+    for (const int number : {SIGINT, SIGTERM, SIGHUP})
+        ::signal(number, [](int) { [[maybe_unused]] const auto written = ::write(quitPipe[1], "x", 1); });
+}
+
+int worker() {
+    Worker worker;
+    QEventLoop loop;
+    QObject::connect(&worker, &Worker::finished, &loop, &QEventLoop::exit);
+    onQuitSignals(&worker, [&worker] { worker.stop(); });
+    worker.start();
+    return loop.exec();
+}
+
+int checkRemote(const Options &options) {
+    RemoteCheck check;
+    QEventLoop loop;
+    QObject::connect(&check, &RemoteCheck::finished, &loop, &QEventLoop::quit);
+    check.start(options.on);
+    loop.exec();
+    QJsonArray steps;
+    QStringList lines;
+    QString problem;
+    for (const auto &entry : check.steps()) {
+        const QVariantMap step = entry.toMap();
+        const QString state = step["state"].toString(), detail = step["detail"].toString();
+        steps.append(QJsonObject{{"name", step["name"].toString()}, {"state", state == "waiting" ? "skipped" : state}, {"detail", detail}});
+        lines << QStringLiteral("%1 %2%3").arg(state == "ok" ? "ok     " : state == "warning" ? "warning" : state == "failed" ? "FAILED " : "-      ",
+                                               step["label"].toString(), detail.isEmpty() ? QString() : ": " + detail);
+        if (state == "failed" && problem.isEmpty())
+            problem = QStringLiteral("%1: %2").arg(step["label"].toString(), detail);
+    }
+    QJsonObject result{{"on", options.on}, {"steps", steps}};
+    if (check.passed())
+        return succeed(options, result, lines.join('\n'));
+    if (options.json) {
+        result.insert("ok", false);
+        result.insert("error", problem);
+        out(QString::fromUtf8(QJsonDocument(result).toJson(QJsonDocument::Compact)));
+    } else {
+        out(lines.join('\n'));
+    }
+    std::fprintf(stderr, "stems: %s\n", problem.toUtf8().constData());
+    return 1;
+}
+
 int check(const Options &options) {
+    if (!options.on.isEmpty() && options.on != "local")
+        return checkRemote(options);
     const QString demucs = Separator::findEngine();
     const QString roformer = Separator::findRoformer();
     const QString stemFission = Separator::findStemFission();
@@ -130,15 +206,21 @@ int check(const Options &options) {
     Separator separator;
     separator.setPreferRoformer(QSettings().value("sixStemModel", "roformer").toString() != "demucs");
     separator.setFourStemChoice(QSettings().value("fourStemModel").toString());
+    // Splits may be set to run on another computer; what counts is there then.
+    if (options.on.isEmpty())
+        Backend::applyRemoteSettings(&separator);
+    const QString host = separator.remoteHost();
     // Empty when nothing that's installed can do that split.
     const auto labelFor = [&](bool six) { return separator.canSplit(six) ? Separator::modelLabel(separator.modelFor(six)) : QString(); };
     const QString fourModel = labelFor(false), sixModel = labelFor(true);
     const bool canSplit = separator.canSplit(false) || separator.canSplit(true);
     QJsonObject result{{"demucs", demucs}, {"stemFission", stemFission}, {"audioSeparator", roformer}, {"ffmpeg", ffmpeg}, {"uv", uv},
                        {"ytdlp", ytdlp}, {"fourStemModel", fourModel}, {"sixStemModel", sixModel},
+                       {"splitOn", host.isEmpty() ? QStringLiteral("local") : host},
                        {"stemsRoot", Separator::defaultRoot()}};
     if (!canSplit || ffmpeg.isEmpty()) {
-        QString message = !canSplit ? QStringLiteral("Demucs is not installed; install it with: uv %1")
+        QString message = !canSplit && !host.isEmpty() ? QStringLiteral("%1 has no model installed; run stems check --on %1").arg(host)
+                        : !canSplit ? QStringLiteral("Demucs is not installed; install it with: uv %1")
                                                  .arg(Backend::installArguments().join(' '))
                                            : QStringLiteral("ffmpeg is not installed");
         if (options.json) {
@@ -150,8 +232,8 @@ int check(const Options &options) {
         return 1;
     }
     return succeed(options, result,
-                   QStringLiteral("demucs: %1\nstem-fission: %2\naudio-separator: %3\n4 stems split with: %4\n6 stems split with: %5\n"
-                                  "ffmpeg: %6\nyt-dlp: %7\nstems go in: %8")
+                   QStringLiteral("demucs: %1\nstem-fission: %2\naudio-separator: %3\nsplits run on: %4\n4 stems split with: %5\n"
+                                  "6 stems split with: %6\nffmpeg: %7\nyt-dlp: %8\nstems go in: %9")
                        .arg(demucs.isEmpty() ? QStringLiteral("not installed; install it with: uv %1")
                                                    .arg(Backend::installArguments().join(' '))
                                              : demucs,
@@ -161,6 +243,7 @@ int check(const Options &options) {
                             roformer.isEmpty() ? QStringLiteral("not installed; for BS-RoFormer SW install it with: uv %1")
                                                      .arg(Backend::roformerInstallArguments().join(' '))
                                                : roformer,
+                            host.isEmpty() ? QStringLiteral("this computer") : host,
                             fourModel.isEmpty() ? QStringLiteral("nothing (install Demucs)") : fourModel,
                             sixModel.isEmpty() ? QStringLiteral("nothing (install Demucs)") : sixModel, ffmpeg, ytdlp.isEmpty() ? "not installed (links can't be split)" : ytdlp,
                             Separator::defaultRoot()));
@@ -191,12 +274,27 @@ int split(const Options &options) {
     const QString model = options.model.isEmpty() ? QSettings().value("sixStemModel", "roformer").toString() : options.model;
     separator.setPreferRoformer(model != "demucs");
     separator.setCombineModels(options.model != "roformer");
-    if (options.model == "roformer" && options.six && separator.roformer().isEmpty())
+    // Another computer says which models it has once it's asked.
+    if (options.on.isEmpty())
+        Backend::applyRemoteSettings(&separator);
+    else if (options.on != "local")
+        separator.setRemote(options.on);
+    const QString host = separator.remoteHost();
+    if (!host.isEmpty() && !options.model.isEmpty()) {
+        const bool six = options.six;
+        if (options.model == "demucs")
+            separator.setExactModel(Separator::model(six));
+        else if (options.model == "roformer" && six)
+            separator.setExactModel(Separator::roformerModel());
+        else if (options.model.startsWith("v1-") && !six)
+            separator.setExactModel(Separator::stemFissionModel(options.model == "v1-large"));
+    }
+    if (host.isEmpty() && options.model == "roformer" && options.six && separator.roformer().isEmpty())
         return fail(options, QStringLiteral("audio-separator is not installed; run stems check"));
     if (options.model.startsWith("v1-")) {
         if (options.six)
             return fail(options, QStringLiteral("v1-small and v1-large are for 4 stems; leave out --six or --model"));
-        if (separator.stemFission().isEmpty())
+        if (host.isEmpty() && separator.stemFission().isEmpty())
             return fail(options, QStringLiteral("Stem Fission is not installed; run stems check"));
     }
     separator.setFourStemChoice(options.model.isEmpty() || options.model == "roformer"
@@ -204,7 +302,7 @@ int split(const Options &options) {
 
     // A link is downloaded first; what it saves is split like any file.
     if (Downloader::isLink(input)) {
-        if (!separator.canSplit(options.six))
+        if (host.isEmpty() && !separator.canSplit(options.six))
             return fail(options, "Demucs is not installed; run stems check");
         Downloader downloader;
         QEventLoop loop;
@@ -212,6 +310,7 @@ int split(const Options &options) {
         QObject::connect(&downloader, &Downloader::progress, progressPrinter());
         QObject::connect(&downloader, &Downloader::finished, [&](const QString &path) { downloaded = path; loop.quit(); });
         QObject::connect(&downloader, &Downloader::failed, [&](const QString &e) { error = e; loop.quit(); });
+        onQuitSignals(&downloader, [&downloader] { downloader.cancel(); });
         downloader.start(input);
         loop.exec();
         if (downloaded.isEmpty())
@@ -226,6 +325,7 @@ int split(const Options &options) {
     QObject::connect(&separator, &Separator::progress, progressPrinter());
     QObject::connect(&separator, &Separator::finished, [&](const QString &f) { folder = f; loop.quit(); });
     QObject::connect(&separator, &Separator::failed, [&](const QString &e) { error = e; loop.quit(); });
+    onQuitSignals(&separator, [&separator] { separator.cancel(); });
     separator.start(input, options.six);
     loop.exec();
     if (folder.isEmpty())
@@ -235,6 +335,8 @@ int split(const Options &options) {
     QJsonObject result{{"folder", folder}, {"stems", stemsJson(folder)}, {"model", Separator::splitModel(folder)}};
     if (!downloaded.isEmpty())
         result.insert("download", downloaded);
+    if (!host.isEmpty())
+        result.insert("on", host);
     return succeed(options, result, lines.join('\n'));
 }
 
@@ -323,7 +425,7 @@ int installSkill(const Options &options) {
 bool Cli::isCommand(const QStringList &arguments) {
     if (arguments.size() < 2)
         return false;
-    static const QStringList commands{"check", "split", "guitars", "mix", "skill", "help", "--help", "-h", "--version"};
+    static const QStringList commands{"check", "split", "guitars", "mix", "skill", "worker", "help", "--help", "-h", "--version"};
     return commands.contains(arguments[1]);
 }
 
@@ -342,6 +444,7 @@ int Cli::run(const QStringList &arguments) {
         return fail(options, options.error);
     if (command == "check") return check(options);
     if (command == "split") return split(options);
+    if (command == "worker") return worker();
     if (command == "guitars") return guitars(options);
     if (command == "mix") return mix(options);
     if (command == "skill" && arguments.value(2) == "install") return installSkill(options);

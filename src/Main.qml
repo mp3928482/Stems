@@ -201,12 +201,13 @@ ApplicationWindow {
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; onActivated: win.quit() }
     Shortcut { sequence: "Escape"; context: Qt.ApplicationShortcut
-        onActivated: askDialog.visible ? askDialog.reject()
+        onActivated: stalledDialog.visible ? backend.dropStalled()
+                     : askDialog.visible ? askDialog.reject()
                      : settingsDialog.visible ? settingsDialog.close() : linkDialog.visible ? linkDialog.close() : win.helpVisible ? win.helpVisible = false
                      : backend.error.length > 0 ? backend.dismissError() : backend.cancel() }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: mixer.loaded ? mixer.togglePlay() : backend.open() }
     Shortcut { sequences: ["O", StandardKey.Open]; context: Qt.ApplicationShortcut; onActivated: backend.open() }
-    Shortcut { sequences: [StandardKey.Paste]; context: Qt.ApplicationShortcut; enabled: !linkDialog.visible; onActivated: backend.pasteLink() }
+    Shortcut { sequences: [StandardKey.Paste]; context: Qt.ApplicationShortcut; enabled: !linkDialog.visible && !settingsDialog.visible; onActivated: backend.pasteLink() }
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; enabled: !linkDialog.visible; onActivated: linkDialog.show() }
     Shortcut { sequences: ["E", "Ctrl+E"]; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: backend.exportMix() }
     Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: backend.toggleGuitars() }
@@ -666,7 +667,9 @@ ApplicationWindow {
                         color: win.dim
                         visible: backend.splitting
                         wrapMode: Text.WordWrap
-                        text: backend.progress >= 0
+                        text: backend.splittingAway
+                              ? (backend.progress >= 0 ? Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0) + "%" : "")
+                              : backend.progress >= 0
                               ? (backend.splittingWithStemFission
                                  ? qsTr("%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.")
                                  : backend.splittingWithRoformer
@@ -1280,6 +1283,77 @@ ApplicationWindow {
         onClosed: if (backend.askKind !== 0) backend.dismissAsk()
     }
 
+    // The other computer couldn't take a song. What to do is up to the user:
+    // splitting here instead can take very much longer.
+    Connections {
+        target: backend
+        function onStalledChanged() {
+            if (backend.stalledSong.length > 0)
+                stalledDialog.open()
+            else
+                stalledDialog.close()
+        }
+    }
+
+    PanelDialog {
+        id: stalledDialog
+        objectName: "stalledDialog"
+        width: Math.min(win.width - 48, 600)
+        closePolicy: Popup.NoAutoClose
+        title: qsTr("%1 isn't split yet").arg(backend.stalledSong)
+        ColumnLayout {
+            width: parent.width
+            spacing: 12
+            // Selectable, because it can hold a command to run.
+            TextEdit {
+                Layout.fillWidth: true
+                wrapMode: TextEdit.Wrap
+                readOnly: true
+                selectByMouse: true
+                color: "white"
+                selectionColor: theme.accent
+                selectedTextColor: theme.accentForeground
+                font: stalledHint.font
+                text: backend.stalledMessage
+            }
+            Label {
+                id: stalledHint
+                Layout.fillWidth: true
+                wrapMode: Label.Wrap
+                color: win.dim
+                visible: backend.stalledUnreachable
+                text: backend.remoteMac.length > 0
+                      ? qsTr("Waking it works when it's asleep or off. If it starts Windows instead, it can't split songs.")
+                      : qsTr("With its network address in Settings, Stems can wake it up from here.")
+            }
+        }
+        footer: DialogButtonBox {
+            background: null
+            padding: 12
+            Button {
+                text: qsTr("Cancel")
+                flat: true
+                onClicked: backend.dropStalled()
+            }
+            Button {
+                text: qsTr("Split here instead")
+                flat: true
+                onClicked: backend.splitStalledHere()
+            }
+            Button {
+                text: qsTr("Wake it")
+                flat: true
+                visible: backend.stalledUnreachable && backend.remoteMac.length > 0
+                onClicked: backend.wakeStalled()
+            }
+            Button {
+                text: qsTr("Try again")
+                flat: true
+                onClicked: backend.retryStalled()
+            }
+        }
+    }
+
     PanelDialog {
         id: settingsDialog
         objectName: "settingsDialog"
@@ -1335,6 +1409,117 @@ ApplicationWindow {
 
                 Label {
                     Layout.topMargin: 12
+                    text: qsTr("Split on")
+                    font.weight: Font.DemiBold
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: qsTr("Songs can be split on another computer that has Stems and a better graphics card. It's reached with ssh, and the stems come back here.")
+                }
+                Row {
+                    spacing: 6
+                    Repeater {
+                        model: [false, true]
+                        delegate: ChipButton {
+                            required property bool modelData
+                            visible: !modelData || backend.remoteHost.length > 0
+                            active: backend.splitRemotely === modelData
+                            text: modelData ? backend.remoteHost : qsTr("This computer")
+                            onClicked: backend.splitRemotely = modelData
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 8
+                    TextField {
+                        id: hostField
+                        objectName: "hostField"
+                        Layout.fillWidth: true
+                        text: backend.remoteHost
+                        placeholderText: qsTr("The other computer's ssh name, such as legion")
+                        inputMethodHints: Qt.ImhNoAutoUppercase | Qt.ImhNoPredictiveText
+                        onEditingFinished: {
+                            backend.remoteHost = text
+                            text = Qt.binding(() => backend.remoteHost)
+                        }
+                    }
+                    Button {
+                        text: backend.testingRemote ? qsTr("Testing…") : qsTr("Test")
+                        flat: true
+                        enabled: hostField.text.length > 0 && !backend.testingRemote
+                        onClicked: {
+                            backend.remoteHost = hostField.text
+                            backend.testRemote()
+                        }
+                    }
+                }
+                Repeater {
+                    model: backend.remoteSteps
+                    delegate: RowLayout {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        spacing: 14
+                        Label {
+                            Layout.preferredWidth: 16
+                            Layout.alignment: Qt.AlignTop
+                            text: modelData.state === "ok" ? "✓" : modelData.state === "failed" ? "✕" : modelData.state === "warning" ? "!" : "–"
+                            color: modelData.state === "ok" ? theme.accent : modelData.state === "failed" ? "#ff6b6b"
+                                 : modelData.state === "warning" ? "#e8c547" : win.dim
+                        }
+                        Label {
+                            id: stepLabel
+                            Layout.preferredWidth: 210
+                            Layout.alignment: Qt.AlignTop
+                            text: modelData.label
+                            wrapMode: Label.Wrap
+                        }
+                        // Selectable, because it can hold a command to run.
+                        TextEdit {
+                            Layout.fillWidth: true
+                            wrapMode: TextEdit.Wrap
+                            readOnly: true
+                            selectByMouse: true
+                            color: modelData.state === "failed" ? "white" : win.dim
+                            selectionColor: theme.accent
+                            selectedTextColor: theme.accentForeground
+                            font: stepLabel.font
+                            text: modelData.detail
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    visible: backend.remoteHost.length > 0
+                    spacing: 8
+                    Label {
+                        Layout.preferredWidth: 230
+                        wrapMode: Label.Wrap
+                        text: qsTr("Its network address, to wake it up")
+                    }
+                    TextField {
+                        id: macField
+                        Layout.fillWidth: true
+                        text: backend.remoteMac
+                        placeholderText: "84:47:09:16:0d:d1"
+                        onEditingFinished: {
+                            backend.remoteMac = text
+                            text = Qt.binding(() => backend.remoteMac)
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: backend.remoteHost.length > 0
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: qsTr("Test fills this in. Wake-on-LAN also has to be on in that computer's BIOS, and it has to be on a cable. A computer that starts Windows can't split songs.")
+                }
+
+                Label {
+                    Layout.topMargin: 12
                     text: qsTr("4-stem model")
                     font.weight: Font.DemiBold
                 }
@@ -1342,7 +1527,9 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     wrapMode: Label.Wrap
                     color: win.dim
-                    text: backend.stemFissionReady
+                    text: backend.splitRemotely && !backend.stemFissionThere
+                          ? qsTr("%1 doesn't have Stem Fission. Install it in Stems there for much cleaner stems.").arg(backend.remoteHost)
+                          : backend.stemFissionThere
                           ? qsTr("Stem Fission makes much cleaner stems than Demucs, and wants an NVIDIA graphics card: v1-Small needs about 4 GB of its memory, v1-Large about 8 GB and roughly ten times as long.")
                           : qsTr("Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.")
                 }
@@ -1353,8 +1540,8 @@ ApplicationWindow {
                         model: ["v1-small", "v1-large", "demucs"]
                         delegate: ChipButton {
                             required property string modelData
-                            enabled: modelData === "demucs" || backend.stemFissionReady
-                            active: modelData === (backend.stemFissionReady ? backend.fourStemChoice : "demucs")
+                            enabled: modelData === "demucs" || backend.stemFissionThere
+                            active: modelData === (backend.stemFissionThere ? backend.fourStemChoice : "demucs")
                             text: modelData === "v1-small" ? "Stem Fission v1-Small"
                                 : modelData === "v1-large" ? "Stem Fission v1-Large" : "Demucs"
                             onClicked: backend.fourStemChoice = modelData
@@ -1371,9 +1558,11 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     wrapMode: Label.Wrap
                     color: win.dim
-                    text: backend.roformerReady && backend.stemFissionReady
+                    text: backend.splitRemotely && !backend.roformerThere
+                          ? qsTr("%1 doesn't have BS-RoFormer SW. Install it in Stems there for much cleaner guitar and piano stems.").arg(backend.remoteHost)
+                          : backend.roformerThere && backend.stemFissionThere
                           ? qsTr("Stem Fission splits the song, then BS-RoFormer SW finds the guitar and piano in what's left: cleaner than BS-RoFormer SW alone. On an NVIDIA graphics card that takes about a minute; without one, much longer than the song. Songs split before keep their stems until you split them again.")
-                          : backend.roformerReady
+                          : backend.roformerThere
                           ? qsTr("BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.")
                           : qsTr("Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.")
                 }
@@ -1384,11 +1573,11 @@ ApplicationWindow {
                         model: [true, false]
                         delegate: ChipButton {
                             required property bool modelData
-                            enabled: !modelData || backend.roformerReady
-                            active: modelData ? backend.useRoformer && backend.roformerReady
-                                              : !backend.useRoformer || !backend.roformerReady
+                            enabled: !modelData || backend.roformerThere
+                            active: modelData ? backend.useRoformer && backend.roformerThere
+                                              : !backend.useRoformer || !backend.roformerThere
                             text: !modelData ? "Demucs"
-                                : backend.stemFissionReady ? "Stem Fission + BS-RoFormer SW" : "BS-RoFormer SW"
+                                : backend.stemFissionThere ? "Stem Fission + BS-RoFormer SW" : "BS-RoFormer SW"
                             onClicked: backend.useRoformer = modelData
                         }
                     }

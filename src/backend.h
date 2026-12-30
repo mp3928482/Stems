@@ -9,6 +9,7 @@
 #include "downloader.h"
 #include "filepicker.h"
 #include "mixer.h"
+#include "remotecheck.h"
 #include "separator.h"
 
 // The app's one job: take a song (a file, or a link to download it from),
@@ -41,11 +42,31 @@ class Backend : public QObject {
     // Which model the split running now is using at the moment.
     Q_PROPERTY(bool splittingWithRoformer READ splittingWithRoformer NOTIFY busyChanged)
     Q_PROPERTY(bool splittingWithStemFission READ splittingWithStemFission NOTIFY busyChanged)
+    Q_PROPERTY(bool splittingAway READ splittingAway NOTIFY busyChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString status READ status NOTIFY progressChanged)
     Q_PROPERTY(QString song READ song NOTIFY busyChanged)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
+    // Another computer to split on: its ssh host, whether splits go there now,
+    // and the address that wakes it up.
+    Q_PROPERTY(QString remoteHost READ remoteHost WRITE setRemoteHost NOTIFY remoteChanged)
+    Q_PROPERTY(bool splitRemotely READ splitRemotely WRITE setSplitRemotely NOTIFY remoteChanged)
+    Q_PROPERTY(QString remoteMac READ remoteMac WRITE setRemoteMac NOTIFY remoteChanged)
+    // What the computer that splits has; stemFissionReady and roformerReady
+    // are about this one.
+    Q_PROPERTY(bool stemFissionThere READ stemFissionThere NOTIFY engineChanged)
+    Q_PROPERTY(bool roformerThere READ roformerThere NOTIFY engineChanged)
+    // The Test button's list, as RemoteCheck::steps().
+    Q_PROPERTY(QVariantList remoteSteps READ remoteSteps NOTIFY remoteStepsChanged)
+    Q_PROPERTY(bool testingRemote READ testingRemote NOTIFY remoteStepsChanged)
+    // A split the other computer couldn't do, held until it's decided whether
+    // to try again, split here instead, or let it go; empty when there's none.
+    // The queue waits behind it.
+    Q_PROPERTY(QString stalledSong READ stalledSong NOTIFY stalledChanged)
+    Q_PROPERTY(QString stalledMessage READ stalledMessage NOTIFY stalledChanged)
+    // Whether waking it up might help.
+    Q_PROPERTY(bool stalledUnreachable READ stalledUnreachable NOTIFY stalledChanged)
     // Songs and links waiting to split after the one splitting now.
     Q_PROPERTY(int queued READ queued NOTIFY queueChanged)
     // Stems that finished splitting while another song was open, waiting to
@@ -102,7 +123,22 @@ public:
     bool downloading() const { return m_downloader->running(); }
     bool busy() const { return installing() || splitting() || downloading(); }
     bool splittingWithRoformer() const { return splitting() && m_separator->stepModel() == Separator::roformerModel(); }
+    // On the other computer, so what's said about this one doesn't apply.
+    bool splittingAway() const { return m_separator->away(); }
     bool splittingWithStemFission() const { return splitting() && Separator::isStemFission(m_separator->stepModel()); }
+    QString remoteHost() const { return m_remoteHost; }
+    void setRemoteHost(const QString &host);
+    bool splitRemotely() const { return m_splitRemotely && !m_remoteHost.isEmpty(); }
+    void setSplitRemotely(bool remotely);
+    QString remoteMac() const { return m_remoteMac; }
+    void setRemoteMac(const QString &mac);
+    bool stemFissionThere() const { return m_separator->models().stemFission; }
+    bool roformerThere() const { return m_separator->models().roformer; }
+    QVariantList remoteSteps() const { return m_check.steps(); }
+    bool testingRemote() const { return m_check.running(); }
+    QString stalledSong() const { return QFileInfo(m_stalled.target).completeBaseName(); }
+    QString stalledMessage() const { return m_stalledMessage; }
+    bool stalledUnreachable() const { return m_stalledUnreachable; }
     double progress() const { return m_progress; }
     QString status() const { return m_status; }
     QString song() const { return m_song; }
@@ -170,6 +206,16 @@ public:
     // Installs a program from the Settings list by its key: "demucs",
     // "stemfission" or "roformer".
     Q_INVOKABLE void install(const QString &key);
+    // Goes through what a split on the other computer needs.
+    Q_INVOKABLE void testRemote();
+    // The ways on from stalledSong.
+    Q_INVOKABLE void retryStalled();
+    Q_INVOKABLE void splitStalledHere();
+    Q_INVOKABLE void wakeStalled();
+    Q_INVOKABLE void dropStalled();
+    // The computer splits are set to run on, read from the settings.
+    static void applyRemoteSettings(Separator *separator);
+    static void saveRemoteModels(const Models &models);
     Q_INVOKABLE void exportMix();
     Q_INVOKABLE void showFolder();
     Q_INVOKABLE void dismissError() { setError({}); }
@@ -210,6 +256,9 @@ signals:
     void dependenciesChanged();
     void recentChanged();
     void guitarsChanged();
+    void remoteChanged();
+    void remoteStepsChanged();
+    void stalledChanged();
 
 private:
     void setError(const QString &message);
@@ -227,7 +276,9 @@ private:
     bool downloadLink(const QString &link, bool six);
     // Splits now, or after the job that's running.
     void split(const QString &path, bool replace);
-    void startSplit(const QString &path, bool six, bool replace);
+    void startSplit(const QString &path, bool six, bool replace, bool here = false);
+    // Hands over the stalled job and forgets it.
+    Job takeStalled();
     void enqueue(const Job &job);
     void startNext();
     void setReady(const QString &folder, const QString &song);
@@ -256,6 +307,13 @@ private:
     QList<Job> m_queue;
     // The song splitting now, and the stem count a download will split into.
     QString m_splitSong;
+    bool m_splitSix = false, m_splitReplace = false;
+    QString m_remoteHost, m_remoteMac;
+    bool m_splitRemotely = false;
+    RemoteCheck m_check;
+    Job m_stalled;
+    QString m_stalledMessage;
+    bool m_stalledUnreachable = false;
     bool m_downloadSix = false;
     QString m_readyFolder, m_readySource;
     bool m_sixStems = false;

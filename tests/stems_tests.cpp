@@ -14,6 +14,8 @@
 #include <cmath>
 #include <unistd.h>
 
+#include "helpers.h"
+#include "suites.h"
 #include "backend.h"
 #include "downloader.h"
 #include "mixer.h"
@@ -909,12 +911,15 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         backend.openPath(dir.filePath("Two.mp3"));
         backend.splitAgain();
         QCOMPARE(backend.queued(), 2);
+        // Every error, as these stems aren't audio and the mixer says so too.
+        QString errors;
+        connect(&backend, &Backend::errorChanged, this, [&] { errors += backend.error() + '\n'; });
         // By the link's turn nothing makes 6 stems; Two still gets its split.
         separator.setEngine({});
         separator.setFourStemChoice("v1-small");
         QTRY_VERIFY_WITH_TIMEOUT(Separator::isStemsFolder(dir.filePath("Stems/Two")), 10000);
         QCOMPARE(backend.queued(), 0);
-        QVERIFY(backend.error().contains("Demucs"));
+        QVERIFY2(errors.contains("Demucs"), qPrintable(errors));
         QTRY_VERIFY(!backend.busy());
     }
 
@@ -1848,40 +1853,6 @@ mkdir -p "$4" && for s in vocals drums bass other; do echo $s > "$4/$s.wav"; don
         return script(dir, "stem-fission", "exit 1\n");
     }
 
-    static QByteArray read(const QString &path)
-    {
-        QFile file(path);
-        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
-    }
-
-    // A tenth of a second of one 16-bit stereo value.
-    static void writeLevel(const QString &path, qint16 left, qint16 right)
-    {
-        constexpr quint32 frames = 4410;
-        QByteArray wav;
-        QDataStream out(&wav, QIODevice::WriteOnly);
-        out.setByteOrder(QDataStream::LittleEndian);
-        out.writeRawData("RIFF", 4);
-        out << quint32(36 + frames * 4);
-        out.writeRawData("WAVEfmt ", 8);
-        out << quint32(16) << quint16(1) << quint16(2) << quint32(44100) << quint32(44100 * 4) << quint16(4) << quint16(16);
-        out.writeRawData("data", 4);
-        out << quint32(frames * 4);
-        for (quint32 i = 0; i < frames; ++i)
-            out << left << right;
-        write(path, wav);
-    }
-
-    // A WAV's first frame, past whatever ffmpeg puts before the samples.
-    static std::pair<int, int> firstFrame(const QString &path)
-    {
-        const QByteArray wav = read(path);
-        const qsizetype at = wav.indexOf("data") + 8;
-        if (at < 8 || wav.size() < at + 4)
-            return {};
-        return {qFromLittleEndian<qint16>(wav.constData() + at), qFromLittleEndian<qint16>(wav.constData() + at + 2)};
-    }
-
     // Stand-ins whose stems are real WAVs, for the split that uses both.
     static QString twoStepStemFission(QTemporaryDir &dir)
     {
@@ -1912,13 +1883,6 @@ mkdir -p "$out" && for s in guitar piano; do cp '%1/'$s.wav "$out/"; done
 for s in vocals drums bass other; do cp '%1/guitar.wav' "$out/$s.wav"; done
 )sh").replace("%1", dir.path()).toUtf8());
     }
-
-    class FakePicker : public FilePicker {
-    public:
-        void openAudio(const QString &) override {}
-        void saveMix(const QUrl &) override {}
-        void chooseFolder(const QString &) override {}
-    };
 
     // The tone's frequency from its zero crossings over [from, to) frames of
     // the left channel, rounded to hundredths of a hertz within 0.5 %.
@@ -2060,21 +2024,6 @@ for s in vocals drums bass other; do cp '%1/guitar.wav' "$out/$s.wav"; done
         write(path, wav);
     }
 
-    static void write(const QString &path, const QByteArray &contents)
-    {
-        QFile file(path);
-        QVERIFY(file.open(QIODevice::WriteOnly));
-        file.write(contents);
-    }
-
-    static QString script(QTemporaryDir &dir, const QString &name, const QByteArray &body)
-    {
-        const QString path = dir.filePath(name);
-        write(path, "#!/bin/sh\n" + body);
-        QFile::setPermissions(path, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
-        return path;
-    }
-
     // Three one-second tones in dir/song, made with ffmpeg.
     // A stand-in for Demucs that copies the test tones in as stems: three
     // the first time, four (with "other") every time after.
@@ -2117,5 +2066,9 @@ touch "%1.ran"
     }
 };
 
-QTEST_MAIN(StemsTests)
+int runStemsTests(int argc, char **argv) {
+    StemsTests tests;
+    return QTest::qExec(&tests, argc, argv);
+}
+
 #include "stems_tests.moc"

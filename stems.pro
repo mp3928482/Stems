@@ -15,6 +15,15 @@ HEADERS += \
     src/pitchshifter.h \
     src/portalfilepicker.h \
     src/separator.h \
+    src/splitrun.h \
+    src/localrun.h \
+    src/remoterun.h \
+    src/sshlink.h \
+    src/protocol.h \
+    src/worker.h \
+    src/wav.h \
+    src/remotecheck.h \
+    src/wakeonlan.h \
     src/structure.h \
     src/tempo.h \
     src/singleinstance.h \
@@ -32,6 +41,15 @@ SOURCES += \
     src/pitchshifter.cpp \
     src/portalfilepicker.cpp \
     src/separator.cpp \
+    src/splitrun.cpp \
+    src/localrun.cpp \
+    src/remoterun.cpp \
+    src/sshlink.cpp \
+    src/protocol.cpp \
+    src/worker.cpp \
+    src/wav.cpp \
+    src/remotecheck.cpp \
+    src/wakeonlan.cpp \
     src/structure.cpp \
     src/tempo.cpp \
     src/singleinstance.cpp \

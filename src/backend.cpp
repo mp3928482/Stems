@@ -13,6 +13,7 @@
 #include <QTimer>
 
 #include "guitars.h"
+#include "wakeonlan.h"
 
 Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloader, QObject *parent)
     : QObject(parent), m_picker(picker), m_separator(separator),
@@ -21,6 +22,10 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     m_separator->setPreferRoformer(QSettings().value("sixStemModel", "roformer").toString() != "demucs");
     m_separator->setFourStemChoice(QSettings().value("fourStemModel").toString());
     m_recent = QSettings().value("recent").toStringList();
+    m_remoteHost = QSettings().value("remoteHost").toString();
+    m_remoteMac = QSettings().value("remoteMac").toString();
+    m_splitRemotely = QSettings().value("splitRemotely", false).toBool();
+    applyRemoteSettings(m_separator);
 
     connect(m_picker, &FilePicker::openSelected, this, &Backend::openUrl);
     connect(m_picker, &FilePicker::saveSelected, this, &Backend::writeMix);
@@ -51,13 +56,44 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
         startNext();
     });
     connect(m_separator, &Separator::failed, this, [this](const QString &message) {
-        // An empty message is a cancel the user asked for.
+        const Job job{m_splitSong, m_splitSix, m_splitReplace};
         m_song.clear();
         m_splitSong.clear();
         emit busyChanged();
+        // Trouble with the other computer is for the user to decide about: a
+        // split here can take hours there wouldn't. The rest of the queue
+        // waits, as it would only run into the same thing.
+        if (m_separator->problem().canRetry()) {
+            m_stalled = job;
+            m_stalledMessage = message;
+            m_stalledUnreachable = m_separator->problem().kind == SplitProblem::Unreachable;
+            emit stalledChanged();
+            return;
+        }
+        // An empty message is a cancel the user asked for.
         if (!message.isEmpty())
             setError(message);
         startNext();
+    });
+
+    connect(m_separator, &Separator::modelsChanged, this, [this] {
+        if (!m_separator->remoteHost().isEmpty())
+            saveRemoteModels(m_separator->models());
+        emit engineChanged();
+        emit sixStemModelChanged();
+        emit fourStemModelChanged();
+        if (m_askKind != AskNone)
+            emit askChanged();
+    });
+    connect(&m_check, &RemoteCheck::changed, this, &Backend::remoteStepsChanged);
+    connect(&m_check, &RemoteCheck::finished, this, [this] {
+        if (m_check.models() == Models{})
+            return;
+        saveRemoteModels(m_check.models());
+        applyRemoteSettings(m_separator);
+        // Good to have before it's ever needed.
+        if (m_remoteMac.isEmpty())
+            setRemoteMac(m_check.mac());
     });
 
     // A download ends by opening what it saved, which splits it.
@@ -429,7 +465,7 @@ bool Backend::downloadLink(const QString &link, bool six) {
         return false;
     setError({});
     // One job at a time; the rest wait their turn, in order.
-    if (busy()) {
+    if (busy() || !m_stalled.target.isEmpty()) {
         enqueue({link.trimmed(), six, false});
         return true;
     }
@@ -484,7 +520,7 @@ void Backend::split(const QString &path, bool replace) {
     if (!checkCanSplit(m_sixStems))
         return;
     // One job at a time; the rest wait their turn, in order.
-    if (busy()) {
+    if (busy() || !m_stalled.target.isEmpty()) {
         enqueue({path, m_sixStems, replace});
         return;
     }
@@ -492,11 +528,125 @@ void Backend::split(const QString &path, bool replace) {
 }
 
 // The song that's open keeps playing while another one splits.
-void Backend::startSplit(const QString &path, bool six, bool replace) {
+void Backend::startSplit(const QString &path, bool six, bool replace, bool here) {
     m_splitSong = path;
+    m_splitSix = six;
+    m_splitReplace = replace;
     m_song = QFileInfo(path).completeBaseName();
-    m_separator->start(path, six, replace);
+    m_separator->start(path, six, replace, here);
     emit busyChanged();
+}
+
+void Backend::applyRemoteSettings(Separator *separator) {
+    const QSettings settings;
+    const QString host = settings.value("splitRemotely", false).toBool() ? settings.value("remoteHost").toString() : QString();
+    // Until it has answered once, it could have anything.
+    Models models{true, true, true};
+    if (settings.contains("remoteModels")) {
+        const QStringList names = settings.value("remoteModels").toString().split(' ');
+        models = {names.contains("demucs"), names.contains("stemfission"), names.contains("roformer")};
+    }
+    separator->setRemote(host, models);
+}
+
+void Backend::saveRemoteModels(const Models &models) {
+    QStringList names;
+    if (models.demucs)
+        names << "demucs";
+    if (models.stemFission)
+        names << "stemfission";
+    if (models.roformer)
+        names << "roformer";
+    QSettings().setValue("remoteModels", names.join(' '));
+}
+
+void Backend::setRemoteHost(const QString &text) {
+    const QString host = text.trimmed();
+    if (host == m_remoteHost)
+        return;
+    if (!host.isEmpty() && !SshLink::isHost(host)) {
+        setError(tr("%1 isn't a computer's name. Use one that works with ssh, such as legion or mike@legion.").arg(host.left(100)));
+        emit remoteChanged();
+        return;
+    }
+    // What was known is about another computer.
+    m_check.cancel();
+    m_remoteHost = host;
+    m_remoteMac.clear();
+    QSettings settings;
+    settings.setValue("remoteHost", host);
+    settings.remove("remoteMac");
+    settings.remove("remoteModels");
+    applyRemoteSettings(m_separator);
+    emit remoteChanged();
+}
+
+void Backend::setSplitRemotely(bool remotely) {
+    if (remotely == m_splitRemotely)
+        return;
+    m_splitRemotely = remotely;
+    QSettings().setValue("splitRemotely", remotely);
+    applyRemoteSettings(m_separator);
+    emit remoteChanged();
+}
+
+void Backend::setRemoteMac(const QString &text) {
+    const QString mac = WakeOnLan::cleanAddress(text);
+    if (mac.isEmpty() && !text.trimmed().isEmpty())
+        setError(tr("%1 isn't a network address. It looks like 84:47:09:16:0d:d1.").arg(text.trimmed().left(100)));
+    else if (mac != m_remoteMac)
+        QSettings().setValue("remoteMac", m_remoteMac = mac);
+    emit remoteChanged();
+}
+
+void Backend::testRemote() {
+    if (!m_remoteHost.isEmpty())
+        m_check.start(m_remoteHost);
+}
+
+Backend::Job Backend::takeStalled() {
+    const Job job = std::exchange(m_stalled, {});
+    m_stalledMessage.clear();
+    m_stalledUnreachable = false;
+    emit stalledChanged();
+    return job;
+}
+
+void Backend::retryStalled() {
+    if (m_stalled.target.isEmpty() || busy())
+        return;
+    const Job job = takeStalled();
+    startSplit(job.target, job.six, job.replace);
+}
+
+void Backend::splitStalledHere() {
+    if (m_stalled.target.isEmpty() || busy())
+        return;
+    if (!m_separator->canSplitHere(m_stalled.six)) {
+        setError(tr("This computer has no model for this split. Install one in Settings, under Dependencies."));
+        return;
+    }
+    const Job job = takeStalled();
+    startSplit(job.target, job.six, job.replace, true);
+}
+
+void Backend::wakeStalled() {
+    if (m_stalled.target.isEmpty() || busy())
+        return;
+    if (!WakeOnLan::wake(m_remoteMac)) {
+        setError(tr("The wake-up message could not be sent."));
+        return;
+    }
+    // Waking up from sleep takes seconds, and starting up a minute or so.
+    m_separator->setRemotePatience(120000);
+    retryStalled();
+}
+
+void Backend::dropStalled() {
+    if (m_stalled.target.isEmpty())
+        return;
+    takeStalled();
+    startNext();
 }
 
 void Backend::enqueue(const Job &job) {
@@ -512,7 +662,7 @@ void Backend::enqueue(const Job &job) {
 // The next job in line starts once the handlers of the last one are done.
 void Backend::startNext() {
     QTimer::singleShot(0, this, [this] {
-        if (busy() || m_queue.isEmpty())
+        if (busy() || !m_stalled.target.isEmpty() || m_queue.isEmpty())
             return;
         const Job job = m_queue.takeFirst();
         emit queueChanged();
@@ -690,6 +840,8 @@ void Backend::cancel() {
         m_queue.clear();
         emit queueChanged();
     }
+    if (!m_stalled.target.isEmpty())
+        takeStalled();
     if (downloading())
         m_downloader->cancel();
     else if (splitting())

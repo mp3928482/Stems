@@ -1,13 +1,17 @@
 #pragma once
 
 #include <QObject>
-#include <QProcess>
 #include <QStringList>
+#include <QThread>
 #include <memory>
 
-class QTemporaryDir;
+#include "localrun.h"
+#include "splitrun.h"
 
-// Splits one song into stems by running Demucs, or a better model when it's
+class QTemporaryDir;
+class RemoteRun;
+
+// Splits one song into stems, here or on another computer, by running Demucs, or a better model when it's
 // installed and chosen: Stem Fission for 4 stems, BS-RoFormer SW (through
 // audio-separator) for 6, or both in turn for 6. Also knows where stems live: one folder per song, filed under its artist, in ~/Music/Stems
 // (or the folder set in Settings), holding vocals.wav, drums.wav and the rest, and split.json naming
@@ -25,47 +29,63 @@ public:
 
     QString stemsRoot() const { return m_root; }
     void setStemsRoot(const QString &root) { m_root = root; }
-    QString engine() const { return m_engine; }
-    void setEngine(const QString &path) { m_engine = path; }
+    QString engine() const { return m_programs.demucs; }
+    void setEngine(const QString &path) { m_programs.demucs = path; }
     // audio-separator, which runs BS-RoFormer SW for 6 stems.
-    QString roformer() const { return m_roformer; }
-    void setRoformer(const QString &path) { m_roformer = path; }
+    QString roformer() const { return m_programs.roformer; }
+    void setRoformer(const QString &path) { m_programs.roformer = path; }
+
+    // Another computer to split on, by its ssh host, or empty for this one.
+    // models says what it had when it last answered; until it has, everything.
+    QString remoteHost() const { return m_host; }
+    void setRemote(const QString &host, const Models &models = {true, true, true});
+    // Keeps trying to reach it for this many milliseconds, for the next split.
+    void setRemotePatience(int milliseconds) { m_patience = milliseconds; }
+    // Whether this computer itself can do that split.
+    bool canSplitHere(bool sixStems) const { return !m_choice.model(sixStems, m_programs.models()).isEmpty(); }
+    // What the computer that splits can split with.
+    Models models() const { return m_host.isEmpty() ? m_programs.models() : m_remoteModels; }
+
     // Whether 6-stem splits use BS-RoFormer SW when it's installed (the
     // default) or stay with Demucs.
-    bool preferRoformer() const { return m_preferRoformer; }
-    void setPreferRoformer(bool prefer) { m_preferRoformer = prefer; }
+    bool preferRoformer() const { return m_choice.preferRoformer; }
+    void setPreferRoformer(bool prefer) { m_choice.preferRoformer = prefer; }
     // Whether a split of this many stems would run BS-RoFormer SW now, alone
     // or after Stem Fission.
-    bool usesRoformer(bool sixStems) const { return sixStems && m_preferRoformer && !m_roformer.isEmpty(); }
+    bool usesRoformer(bool sixStems) const { return m_choice.usesRoformer(sixStems, models()); }
     // With both installed, 6 stems come from the two in turn: Stem Fission
     // v1-Small splits the song, and BS-RoFormer SW finds the guitar and piano
     // in its "other" stem. Cleaner than BS-RoFormer SW on the whole song, and
     // than v1-Large, whose "other" keeps traces of the drums and vocals.
     // Turned off, BS-RoFormer SW works alone.
-    void setCombineModels(bool combine) { m_combineModels = combine; }
-    bool usesBoth(bool sixStems) const { return usesRoformer(sixStems) && m_combineModels && !m_stemFission.isEmpty(); }
+    void setCombineModels(bool combine) { m_choice.combine = combine; }
+    bool usesBoth(bool sixStems) const { return m_choice.usesBoth(sixStems, models()); }
+    // This model or none, instead of the best there is.
+    void setExactModel(const QString &model) { m_choice.exactly = model; }
     // The stem-fission program, which 4 stems use when it's installed.
-    QString stemFission() const { return m_stemFission; }
-    void setStemFission(const QString &path) { m_stemFission = path; }
+    QString stemFission() const { return m_programs.stemFission; }
+    void setStemFission(const QString &path) { m_programs.stemFission = path; }
     // What 4-stem splits use when Stem Fission is installed: "v1-small" (the
     // default), "v1-large" or "demucs". Anything else counts as the default.
-    QString fourStemChoice() const { return m_fourStemChoice; }
+    QString fourStemChoice() const { return m_choice.fourStems; }
     void setFourStemChoice(const QString &choice);
     static QStringList fourStemChoices() { return {"v1-small", "v1-large", "demucs"}; }
     // Whether a split of this many stems would run Stem Fission alone now.
-    bool usesStemFission(bool sixStems) const { return !sixStems && m_fourStemChoice != "demucs" && !m_stemFission.isEmpty(); }
-    // The model a split of this many stems would use now.
+    bool usesStemFission(bool sixStems) const { return m_choice.usesStemFission(sixStems, models()); }
+    // The model a split of this many stems would use now: Demucs when
+    // nothing's installed, because that's what's missing then.
     QString modelFor(bool sixStems) const {
-        return usesBoth(sixStems) ? combinedModel()
-             : usesRoformer(sixStems) ? roformerModel()
-             : usesStemFission(sixStems) ? stemFissionModel(m_fourStemChoice == "v1-large") : model(sixStems);
+        const QString chosen = m_choice.model(sixStems, models());
+        return chosen.isEmpty() ? model(sixStems) : chosen;
     }
     // Whether anything that's installed can split into this many stems. Demucs
     // isn't needed when a better model does the work.
-    bool canSplit(bool sixStems) const {
-        return usesRoformer(sixStems) || usesStemFission(sixStems) || !m_engine.isEmpty();
-    }
-    bool running() const { return m_process.state() != QProcess::NotRunning; }
+    bool canSplit(bool sixStems) const { return !m_choice.model(sixStems, models()).isEmpty(); }
+    bool running() const { return m_running; }
+    // Whether the running split is on another computer.
+    bool away() const { return m_running && m_away; }
+    // What went wrong with the last split; failed() has it in words.
+    SplitProblem problem() const { return m_problem; }
     // The model at work now: one of the two when a split uses both.
     QString stepModel() const { return m_step; }
 
@@ -76,7 +96,8 @@ public:
 
     // Starts a split. A song that was split before finishes at once, unless
     // replace is set: then it's split again and the new stems replace the old.
-    void start(const QString &input, bool sixStems, bool replace = false);
+    // here splits on this computer whatever the setting says, this once.
+    void start(const QString &input, bool sixStems, bool replace = false, bool here = false);
     void cancel();
 
     static QString findEngine();
@@ -98,6 +119,10 @@ public:
     static bool isStemFission(const QString &model) { return model.startsWith("stem-fission-"); }
     // Both, one after the other, for 6 stems.
     static QString combinedModel() { return stemFissionModel(false) + " + " + roformerModel(); }
+    // The step after both: ffmpeg takes the guitar and piano out of Stem
+    // Fission's "other" stem.
+    static QString remainderStep() { return QStringLiteral("ffmpeg"); }
+    static bool makesSixStems(const QString &m) { return m == combinedModel() || m == roformerModel() || m == model(true); }
     // Where audio-separator keeps the model (about 700 MB), so it's
     // downloaded once rather than to /tmp on every boot.
     static QString roformerModelDir();
@@ -123,45 +148,49 @@ public:
     // one chunk of its stderr into an overall fraction (or -1 for none).
     static double parseProgress(const QString &chunk, int *bars, int *barIndex, double *lastPercent);
 
+    // Problems with the other computer itself, in words, with the command
+    // that fixes it where there is one.
+    static QString describeRemote(const SplitProblem &problem, const QString &host);
+
 signals:
     void progress(double fraction, const QString &status);
-    // A split that uses both models has moved on to its next step.
+    // The split has moved on to its next step.
     void stepChanged();
+    // The other computer said what it has, and it's not what was known.
+    void modelsChanged();
     void finished(const QString &folder);
     void failed(const QString &message);
 
 private:
-    // Each step writes into a folder of its own name in the work folder.
-    QString stepFolder(const QString &step) const;
-    void beginStep(const QString &step, double from, double to);
-    void runStemFission(const QString &input);
-    void runRoformer(const QString &input, const QStringList &extra = {});
-    // Starts a two-model split's next step; false when it could not.
-    bool nextStep();
-    void handleOutput();
-    QString splittingStatus() const;
-    void handleFinished(int code, QProcess::ExitStatus status);
+    void follow(SplitRun *run);
+    void handleStage(SplitRun::Stage stage, const QString &model, double fraction);
+    void handleFinished(const QString &source);
+    void fail(const SplitProblem &problem);
+    // One of our own messages, once whoever called start() is listening.
+    void failLater(const QString &message);
+    QString describe(const SplitProblem &problem) const;
+    // How far the whole split is when a model is this far along.
+    double overall(const QString &model, double fraction) const;
 
     QString m_root;
-    QString m_engine;
-    QString m_roformer;
-    QString m_stemFission;
-    QString m_fourStemChoice = QStringLiteral("v1-small");
-    bool m_preferRoformer = true;
-    bool m_combineModels = true;
-    QString m_marker;
+    Programs m_programs;
+    ModelChoice m_choice;
+    QString m_host;
+    Models m_remoteModels{true, true, true};
+    int m_patience = 0;
+    LocalRun m_local;
+    // Made when first needed, in a thread of its own.
+    RemoteRun *m_remote = nullptr;
+    QThread m_remoteThread;
+    // The split that's running.
+    bool m_running = false;
+    bool m_away = false;
+    bool m_waking = false;
+    QString m_awayHost;
     QString m_target;
     QString m_model;
     QString m_step;
-    double m_stepFrom = 0;
-    double m_stepTo = 1;
-    QProcess m_process;
+    SplitProblem m_problem;
     std::unique_ptr<QTemporaryDir> m_work;
-    QString m_log;
-    bool m_cancelled = false;
     bool m_replace = false;
-    bool m_separating = false;
-    int m_bars = 1;
-    int m_barIndex = 0;
-    double m_lastPercent = 0;
 };
