@@ -16,6 +16,14 @@
 #include "guitars.h"
 #include "songinfo.h"
 
+namespace {
+// The last step of a split that uses both models: ffmpeg takes the guitar and
+// piano out of Stem Fission's "other" stem.
+const QString Remainder = QStringLiteral("ffmpeg");
+// How much of such a split Stem Fission is, by time on an NVIDIA card.
+constexpr double FirstStep = 0.3;
+}
+
 Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *parent, const QString &roformer,
                      const QString &stemFission)
     : QObject(parent),
@@ -32,9 +40,11 @@ Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *p
     connect(&m_process, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
         if (error == QProcess::FailedToStart) {
             m_work.reset();
-            emit failed(m_model == roformerModel()
+            emit failed(m_step == roformerModel()
                             ? tr("audio-separator could not be started (%1).").arg(m_roformer)
-                        : isStemFission(m_model)
+                        : m_step == Remainder
+                            ? tr("ffmpeg could not be started.")
+                        : isStemFission(m_step)
                             ? tr("Stem Fission could not be started (%1).").arg(m_stemFission)
                             : tr("Demucs could not be started (%1).").arg(m_engine));
         }
@@ -105,6 +115,8 @@ QStringList Separator::roformerArguments(const QString &input, const QString &ou
 QString Separator::modelLabel(const QString &model) {
     if (model == roformerModel())
         return QStringLiteral("BS-RoFormer SW");
+    if (model == combinedModel())
+        return QStringLiteral("Stem Fission + BS-RoFormer SW");
     if (isStemFission(model))
         return "Stem Fission " + model.mid(int(qstrlen("stem-fission-")));
     if (model.startsWith("htdemucs"))
@@ -267,7 +279,7 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
         return;
     }
 
-    // Demucs writes into a hidden folder beside the final one, which is
+    // The model writes into a hidden folder beside the final one, which is
     // renamed into place only once every stem is there, so a cancelled or
     // failed split never leaves half a song behind.
     m_work = std::make_unique<QTemporaryDir>(QDir(m_root).filePath(".split-XXXXXX"));
@@ -281,34 +293,86 @@ void Separator::start(const QString &input, bool sixStems, bool replace) {
     m_target = target;
     m_replace = replace;
     m_model = modelFor(sixStems);
-    // The line each program prints once the model is loaded (or downloaded)
-    // and the split itself begins.
-    m_marker = roformer ? QStringLiteral("Starting separation process") : QStringLiteral("Separating track");
-    m_log.clear();
     m_cancelled = false;
-    m_separating = false;
-    m_bars = 1;
-    m_barIndex = 0;
-    m_lastPercent = 0;
     emit progress(-1, tr("Loading the model…"));
+    if (usesBoth(sixStems)) {
+        beginStep(stemFissionModel(false), 0, FirstStep);
+        runStemFission(input);
+        return;
+    }
+    beginStep(m_model, 0, 1);
     if (roformer) {
-        const QString output = QDir(m_work->path()).filePath(m_model);
-        QDir().mkpath(output);
-        QDir().mkpath(roformerModelDir());
-        m_process.start(m_roformer, roformerArguments(input, output, roformerModelDir()));
+        runRoformer(input);
         return;
     }
     if (stemFission) {
-        const QString script = QDir(m_work->path()).filePath("split.py");
-        QFile::copy(":/engines/stem_fission_split.py", script);
-        const QString output = QDir(m_work->path()).filePath(m_model);
-        m_process.start(stemFissionPython(m_stemFission),
-                        {"-u", script, QFileInfo(input).absoluteFilePath(), output,
-                         m_model.mid(int(qstrlen("stem-fission-")))});
+        runStemFission(input);
         return;
     }
     m_process.start(m_engine, {"-d", "cpu", "-n", m_model, "-o", m_work->path(),
                                "--filename", "{stem}.{ext}", QFileInfo(input).absoluteFilePath()});
+}
+
+QString Separator::stepFolder(const QString &step) const {
+    return QDir(m_work ? m_work->path() : QString()).filePath(step);
+}
+
+void Separator::beginStep(const QString &step, double from, double to) {
+    m_step = step;
+    m_stepFrom = from;
+    m_stepTo = to;
+    // The line each program prints once the model is loaded (or downloaded)
+    // and the split itself begins.
+    m_marker = step == roformerModel() ? QStringLiteral("Starting separation process") : QStringLiteral("Separating track");
+    m_log.clear();
+    m_separating = false;
+    m_bars = 1;
+    m_barIndex = 0;
+    m_lastPercent = 0;
+}
+
+void Separator::runStemFission(const QString &input) {
+    const QString script = QDir(m_work->path()).filePath("split.py");
+    QFile::copy(":/engines/stem_fission_split.py", script);
+    m_process.start(stemFissionPython(m_stemFission),
+                    {"-u", script, QFileInfo(input).absoluteFilePath(), stepFolder(m_step),
+                     m_step.mid(int(qstrlen("stem-fission-")))});
+}
+
+void Separator::runRoformer(const QString &input, const QStringList &extra) {
+    QDir().mkpath(stepFolder(m_step));
+    QDir().mkpath(roformerModelDir());
+    m_process.start(m_roformer, extra + roformerArguments(input, stepFolder(m_step), roformerModelDir()));
+}
+
+bool Separator::nextStep() {
+    const QDir first(stepFolder(stemFissionModel(false))), second(stepFolder(roformerModel()));
+    if (m_step == stemFissionModel(false)) {
+        beginStep(roformerModel(), FirstStep, 1);
+        emit progress(FirstStep, splittingStatus());
+        // At its own level: audio-separator turns loud songs down unless it's
+        // told not to, and then guitar and piano wouldn't fit the other stems.
+        runRoformer(first.filePath("other.wav"), {"--normalization", "1.0"});
+    } else {
+        beginStep(Remainder, 1, 1);
+        // Whatever isn't guitar or piano stays in "other", so the six stems
+        // still add up to the song.
+        const QDir last(stepFolder(m_step));
+        bool ok = QDir().mkpath(last.path());
+        for (const auto *name : {"vocals.wav", "drums.wav", "bass.wav"})
+            ok = ok && QDir().rename(first.filePath(name), last.filePath(name));
+        for (const auto *name : {"guitar.wav", "piano.wav"})
+            ok = ok && QDir().rename(second.filePath(name), last.filePath(name));
+        if (!ok)
+            return false;
+        m_process.start("ffmpeg", {"-nostdin", "-v", "error", "-i", first.filePath("other.wav"),
+                                   "-i", last.filePath("guitar.wav"), "-i", last.filePath("piano.wav"), "-filter_complex",
+                                   "[0]aformat=fltp[o];[1]aformat=fltp[g];[2]aformat=fltp[p];"
+                                   "[o][g][p]amerge=inputs=3,pan=stereo|c0=c0-c2-c4|c1=c1-c3-c5",
+                                   "-c:a", "pcm_s16le", last.filePath("other.wav")});
+    }
+    emit stepChanged();
+    return true;
 }
 
 void Separator::cancel() {
@@ -320,7 +384,7 @@ void Separator::cancel() {
 
 QString Separator::splittingStatus() const {
     // Anything but Demucs says which model is at work.
-    return !m_model.startsWith("htdemucs") ? tr("Splitting with %1…").arg(modelLabel(m_model)) : tr("Splitting…");
+    return !m_step.startsWith("htdemucs") ? tr("Splitting with %1…").arg(modelLabel(m_step)) : tr("Splitting…");
 }
 
 void Separator::handleOutput() {
@@ -339,31 +403,39 @@ void Separator::handleOutput() {
         }
         m_separating = true;
         const double fraction = parseProgress(chunk.mid(at), &m_bars, &m_barIndex, &m_lastPercent);
-        emit progress(qMax(0.0, fraction), splittingStatus());
+        emit progress(m_stepFrom + qMax(0.0, fraction) * (m_stepTo - m_stepFrom), splittingStatus());
         return;
     }
     const double fraction = parseProgress(chunk, &m_bars, &m_barIndex, &m_lastPercent);
     if (fraction >= 0)
-        emit progress(fraction, splittingStatus());
+        emit progress(m_stepFrom + fraction * (m_stepTo - m_stepFrom), splittingStatus());
 }
 
 void Separator::handleFinished(int code, QProcess::ExitStatus status) {
     handleOutput();
-    const QString source = QDir(m_work ? m_work->path() : QString()).filePath(m_model);
+    const QString source = stepFolder(m_step);
     if (m_cancelled) {
         m_work.reset();
         emit failed({});
         return;
     }
-    if (status != QProcess::NormalExit || code != 0 || !isStemsFolder(source)) {
+    const bool both = m_model == combinedModel();
+    bool ok = status == QProcess::NormalExit && code == 0
+        && (both && m_step != stemFissionModel(false) ? stemFiles(source).size() == 6 : isStemsFolder(source));
+    if (ok && both && m_step != Remainder) {
+        if (nextStep())
+            return;
+        ok = false;
+    }
+    if (!ok) {
         m_work.reset();
-        // The last lines Demucs printed say what went wrong.
+        // The last lines the program printed say what went wrong.
         QStringList lines = m_log.split(QRegularExpression("[\r\n]"), Qt::SkipEmptyParts);
         lines.removeIf([](const QString &line) {
             return line.contains("%|") || line.contains("Warning") || line.contains(" - INFO - ");
         });
         const QString detail = lines.mid(qMax(0, lines.size() - 3)).join('\n').trimmed();
-        const QString name = modelLabel(m_model);
+        const QString name = modelLabel(m_step);
         emit failed(detail.isEmpty() ? tr("%1 stopped without writing any stems.").arg(name)
                                      : tr("%1 failed: %2").arg(name, detail));
         return;

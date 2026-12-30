@@ -1371,7 +1371,9 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     wrapMode: Label.Wrap
                     color: win.dim
-                    text: backend.roformerReady
+                    text: backend.roformerReady && backend.stemFissionReady
+                          ? qsTr("Stem Fission splits the song, then BS-RoFormer SW finds the guitar and piano in what's left: cleaner than BS-RoFormer SW alone. On an NVIDIA graphics card that takes about a minute; without one, much longer than the song. Songs split before keep their stems until you split them again.")
+                          : backend.roformerReady
                           ? qsTr("BS-RoFormer SW separates guitar and piano far more cleanly, but a split takes about three times as long as the song. Demucs is quicker. Songs split before keep their stems until you split them again.")
                           : qsTr("Install RoFormer under Dependencies for much cleaner guitar and piano stems. Until then, 6-stem splits use Demucs.")
                 }
@@ -1385,7 +1387,8 @@ ApplicationWindow {
                             enabled: !modelData || backend.roformerReady
                             active: modelData ? backend.useRoformer && backend.roformerReady
                                               : !backend.useRoformer || !backend.roformerReady
-                            text: modelData ? "BS-RoFormer SW" : "Demucs"
+                            text: !modelData ? "Demucs"
+                                : backend.stemFissionReady ? "Stem Fission + BS-RoFormer SW" : "BS-RoFormer SW"
                             onClicked: backend.useRoformer = modelData
                         }
                     }

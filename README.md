@@ -24,7 +24,12 @@ slower: on a CPU a split takes three to eight times as long as the song, but
 with an NVIDIA graphics card it takes under a minute (see
 [Splitting on a GPU](#splitting-on-a-gpu)). Install
 it from Settings (`,`), under Dependencies, and pick the 6-stem model there.
-Stem Fission doesn't separate guitar or piano, so it's only for 4 stems.
+
+With both installed, 6 stems come from the two in turn: Stem Fission v1-Small
+splits the song, then BS-RoFormer SW finds the guitar and piano in its "other"
+stem. The stems are cleaner than BS-RoFormer SW makes from the whole song.
+Stem Fission alone doesn't separate guitar or piano, and v1-Large is only used
+for 4 stems.
 
 Each stems folder records the model that made it in `split.json`, and opening
 a song whose stems came from Demucs offers to split it again with the better
@@ -189,8 +194,8 @@ uv tool install --force 'audio-separator[gpu]==0.49.*' --python 3.12 --with audi
   --index https://download.pytorch.org/whl/cu128 --index-strategy unsafe-best-match
 ```
 
-On an RTX 5070 a four-minute song splits into 6 stems in about 40 seconds,
-where a desktop CPU takes 20 minutes or more. Stems uses whichever build is
+On an RTX 5070 a four-minute song splits into 6 stems in about 40 seconds, or
+a minute with Stem Fission first, where a desktop CPU takes 20 minutes or more. Stems uses whichever build is
 installed, so nothing else changes. The download is a few GB. **Install** in
 Settings puts the CPU build back, so run the command above again after using
 it.
@@ -249,7 +254,7 @@ Every command works without a display, takes `--json`, and exits 0 or 1:
 stems check                                   # Is Demucs installed?
 stems split song.mp3 [--six]                  # Split into ~/Music/Stems/Artist/Song/
 stems split song.mp3 --model v1-large         # 4 stems with Stem Fission v1-Large (or v1-small, demucs)
-stems split song.mp3 --six --model demucs     # 6 stems with Demucs instead of BS-RoFormer SW
+stems split song.mp3 --six --model roformer   # 6 stems with BS-RoFormer SW alone (or demucs)
 stems split 'https://youtu.be/…'              # Download the audio, then split it
 stems guitars ~/Music/Stems/song [--join]     # Divide the guitar stem into its guitars
 stems mix ~/Music/Stems/song --mute vocals -o karaoke.wav

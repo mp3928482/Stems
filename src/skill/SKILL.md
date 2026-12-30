@@ -6,7 +6,8 @@ description: Split a song (an audio file or a YouTube link) into instrument stem
 # stems
 
 `stems` splits audio with Demucs, or with a better model when it's installed
-(Stem Fission for 4 stems, BS-RoFormer SW through audio-separator for 6), and writes one folder per song under
+(Stem Fission for 4 stems, BS-RoFormer SW through audio-separator for 6, the
+two in turn for 6 when both are there), and writes one folder per song under
 `~/Music/Stems/<artist>/<song>/` (no artist folder when the tags and the
 name don't say who it's by) holding `vocals.wav`, `drums.wav`, `bass.wav`,
 `other.wav` (plus `guitar.wav` and `piano.wav` with `--six`). The original
@@ -19,7 +20,8 @@ stems split song.mp3 --json             # -> {"ok":true,"folder":...,"stems":[{"
 stems split song.mp3 --model v1-large --json  # 4 stems with Stem Fission v1-Large (best, slower);
                                         # v1-small is the default when installed, or demucs
 stems split song.mp3 --six --json       # 6 stems, into "<song> (6 stems)"
-stems split song.mp3 --six --model demucs --json  # 6 stems with Demucs (faster, rougher guitar)
+stems split song.mp3 --six --model demucs --json  # 6 stems with Demucs (rougher guitar), or
+                                        # roformer for BS-RoFormer SW without Stem Fission
 stems split 'https://www.youtube.com/watch?v=…' --json  # downloads the audio with yt-dlp
                                         # into ~/Music/Stems/Downloads, then splits it;
                                         # the result also has "download": <audio file>
@@ -40,8 +42,9 @@ stems open song.mp3                     # the GUI, to listen and solo/mute by ha
   (`"fourStemModel"`, `"sixStemModel"`).
 - Stem Fission wants an NVIDIA card: v1-Small takes about 20 seconds a song and
   4 GB of its memory, v1-Large about three minutes and 8 GB. The first split
-  downloads 1.8 or 4.1 GB. If v1-Large runs out of memory, try v1-small. It
-  can't make 6 stems.
+  downloads 1.8 or 4.1 GB. If v1-Large runs out of memory, try v1-small.
+- 6 stems with both installed take about a minute on an NVIDIA card; v1-Small
+  is always the one used, so `--six` doesn't take `--model v1-…`.
 - If `check` fails because Demucs is missing, the error shows the `uv`
   command that installs it; ask before running it (about 1 GB download).
   `check` shows the commands for Stem Fission and audio-separator the same way.

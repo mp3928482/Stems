@@ -540,6 +540,93 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QVERIFY(!QFileInfo::exists(dir.filePath("Stems/Tune")));
     }
 
+    void separatorSplitsSixStemsWithBothModels()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, twoStepRoformer(dir), twoStepStemFission(dir));
+        QVERIFY(separator.usesBoth(true));
+        QVERIFY(!separator.usesBoth(false));
+        // v1-Small whatever 4 stems use.
+        separator.setFourStemChoice("v1-large");
+        QCOMPARE(separator.modelFor(true), Separator::combinedModel());
+        QSignalSpy finished(&separator, &Separator::finished);
+        QSignalSpy progress(&separator, &Separator::progress);
+        QSignalSpy steps(&separator, &Separator::stepChanged);
+        separator.start(dir.filePath("Tune.mp3"), true);
+        QVERIFY(finished.wait(10000));
+        const QString folder = dir.filePath("Stems/Tune (6 stems)");
+        QCOMPARE(Separator::stemFiles(folder).size(), 6);
+        QCOMPARE(Separator::splitModel(folder), Separator::combinedModel());
+        QCOMPARE(Separator::modelLabel(Separator::splitModel(folder)), QString("Stem Fission + BS-RoFormer SW"));
+        QCOMPARE(steps.size(), 2);
+        QCOMPARE(read(dir.filePath("asked")).trimmed(), QByteArray("--normalization 1.0 other.wav"));
+        QVERIFY(read(dir.filePath("ran")).contains("model=v1-Small"));
+
+        // Vocals, drums and bass are Stem Fission's, guitar and piano
+        // BS-RoFormer's, and "other" is what they leave of Stem Fission's.
+        for (const char *name : {"vocals", "drums", "bass"})
+            QCOMPARE(firstFrame(folder + "/" + name + ".wav"), (std::pair<int, int>(1000, 1000)));
+        QCOMPARE(firstFrame(folder + "/guitar.wav"), (std::pair<int, int>(3000, -500)));
+        QCOMPARE(firstFrame(folder + "/piano.wav"), (std::pair<int, int>(700, 200)));
+        const auto other = firstFrame(folder + "/other.wav");
+        QVERIFY2(std::abs(other.first - 4300) <= 1 && std::abs(other.second - 6300) <= 1,
+                 qPrintable(QString("%1 %2").arg(other.first).arg(other.second)));
+        QCOMPARE(QFileInfo(folder + "/other.wav").size() >= 44 + 4 * 4410, true);
+
+        // One bar for the lot, naming the model at work.
+        double last = 0;
+        bool first = false, second = false;
+        for (const auto &call : progress) {
+            const double at = call.at(0).toDouble();
+            if (at < 0)
+                continue;
+            QVERIFY2(at >= last, qPrintable(QString("%1 after %2").arg(at).arg(last)));
+            last = at;
+            first = first || (at > 0 && at < 0.3 && call.at(1).toString().contains("Stem Fission v1-Small"));
+            second = second || (at > 0.3 && at < 1 && call.at(1).toString().contains("BS-RoFormer SW"));
+        }
+        QVERIFY(first && second);
+        QCOMPARE(last, 1.0);
+        QCOMPARE(QDir(dir.filePath("Stems")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden),
+                 QStringList{"Tune (6 stems)"});
+
+        // Either one missing, or BS-RoFormer SW asked for alone.
+        separator.setCombineModels(false);
+        QCOMPARE(separator.modelFor(true), Separator::roformerModel());
+        separator.setCombineModels(true);
+        separator.setStemFission({});
+        QCOMPARE(separator.modelFor(true), Separator::roformerModel());
+        separator.setRoformer({});
+        QCOMPARE(separator.modelFor(true), Separator::model(true));
+    }
+
+    void separatorStopsBetweenTheTwoModels()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        const QString program = twoStepStemFission(dir);
+        // The second model fails: the message is about that one.
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr,
+                            script(dir, "audio-separator", "echo 'RuntimeError: not enough memory' >&2; exit 1\n"), program);
+        QSignalSpy failed(&separator, &Separator::failed);
+        separator.start(dir.filePath("Tune.mp3"), true);
+        QVERIFY(failed.wait(10000));
+        QVERIFY2(failed.first().first().toString().startsWith("BS-RoFormer SW failed"), qPrintable(failed.first().first().toString()));
+
+        // Cancelled during the second model.
+        failed.clear();
+        script(dir, "audio-separator", QString("echo $$ > '%1'; exec sleep 30\n").arg(dir.filePath("pid")).toUtf8());
+        separator.start(dir.filePath("Tune.mp3"), true);
+        QTRY_VERIFY_WITH_TIMEOUT(QFileInfo(dir.filePath("pid")).size() > 0, 10000);
+        QCOMPARE(separator.stepModel(), Separator::roformerModel());
+        separator.cancel();
+        QVERIFY(failed.wait(5000));
+        QVERIFY(failed.first().first().toString().isEmpty());
+        QVERIFY(!QFileInfo::exists("/proc/" + QString::fromUtf8(read(dir.filePath("pid"))).trimmed()));
+        QCOMPARE(QDir(dir.filePath("Stems")).entryList(QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden).size(), 0);
+    }
+
     void separatorKnowsWhatMadeOlderSplits()
     {
         QTemporaryDir dir;
@@ -1558,6 +1645,41 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QSettings().remove("fourStemModel");
     }
 
+    void backendOffersBothModelsForSixStems()
+    {
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        const QString folder = dir.filePath("Stems/Tune (6 stems)");
+        QDir().mkpath(folder);
+        for (const char *name : {"vocals.wav", "drums.wav", "guitar.wav"})
+            write(folder + "/" + name, "x");
+        write(folder + "/split.json", R"({"model": "BS-Roformer-SW"})");
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, twoStepRoformer(dir), twoStepStemFission(dir));
+        Backend backend(&picker, &separator);
+        backend.setSixStems(true);
+        QCOMPARE(backend.sixStemModel(), QString("Stem Fission + BS-RoFormer SW"));
+        backend.openPath(dir.filePath("Tune.mp3"));
+        QCOMPARE(backend.askModel(), QString("BS-RoFormer SW"));
+        QVERIFY(backend.askUpgrade());
+        bool first = false, second = false;
+        connect(&backend, &Backend::busyChanged, &backend, [&] {
+            first = first || backend.splittingWithStemFission();
+            second = second || (first && backend.splittingWithRoformer());
+        });
+        backend.splitAgain();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.splitting(), 10000);
+        QVERIFY(first && second);
+        QCOMPARE(Separator::splitModel(folder), Separator::combinedModel());
+        backend.openPath(dir.filePath("Tune.mp3"));
+        QVERIFY(!backend.askUpgrade());
+        // BS-RoFormer SW alone would be a step down.
+        separator.setStemFission({});
+        QVERIFY(!backend.askUpgrade());
+        backend.dismissAsk();
+        backend.setSixStems(false);
+    }
+
     void backendListsDependencies()
     {
         QTemporaryDir dir;
@@ -1625,6 +1747,71 @@ printf ' 50%%|#####     | 1/2\r'
 mkdir -p "$4" && for s in vocals drums bass other; do echo $s > "$4/$s.wav"; done
 )").replace("%1", dir.filePath("ran")).toUtf8());
         return script(dir, "stem-fission", "exit 1\n");
+    }
+
+    static QByteArray read(const QString &path)
+    {
+        QFile file(path);
+        return file.open(QIODevice::ReadOnly) ? file.readAll() : QByteArray();
+    }
+
+    // A tenth of a second of one 16-bit stereo value.
+    static void writeLevel(const QString &path, qint16 left, qint16 right)
+    {
+        constexpr quint32 frames = 4410;
+        QByteArray wav;
+        QDataStream out(&wav, QIODevice::WriteOnly);
+        out.setByteOrder(QDataStream::LittleEndian);
+        out.writeRawData("RIFF", 4);
+        out << quint32(36 + frames * 4);
+        out.writeRawData("WAVEfmt ", 8);
+        out << quint32(16) << quint16(1) << quint16(2) << quint32(44100) << quint32(44100 * 4) << quint16(4) << quint16(16);
+        out.writeRawData("data", 4);
+        out << quint32(frames * 4);
+        for (quint32 i = 0; i < frames; ++i)
+            out << left << right;
+        write(path, wav);
+    }
+
+    // A WAV's first frame, past whatever ffmpeg puts before the samples.
+    static std::pair<int, int> firstFrame(const QString &path)
+    {
+        const QByteArray wav = read(path);
+        const qsizetype at = wav.indexOf("data") + 8;
+        if (at < 8 || wav.size() < at + 4)
+            return {};
+        return {qFromLittleEndian<qint16>(wav.constData() + at), qFromLittleEndian<qint16>(wav.constData() + at + 2)};
+    }
+
+    // Stand-ins whose stems are real WAVs, for the split that uses both.
+    static QString twoStepStemFission(QTemporaryDir &dir)
+    {
+        const QString program = fakeStemFission(dir);
+        writeLevel(dir.filePath("level.wav"), 1000, 1000);
+        writeLevel(dir.filePath("rest.wav"), 8000, 6000);
+        script(dir, "python", QString(R"(
+echo "model=$5" > '%1/ran'
+echo "Separating track $3 on cuda"
+printf ' 50%%|#####     | 1/2\r'
+mkdir -p "$4" && for s in vocals drums bass; do cp '%1/level.wav' "$4/$s.wav"; done
+cp '%1/rest.wav' "$4/other.wav"
+)").replace("%1", dir.path()).toUtf8());
+        return program;
+    }
+
+    static QString twoStepRoformer(QTemporaryDir &dir)
+    {
+        writeLevel(dir.filePath("guitar.wav"), 3000, -500);
+        writeLevel(dir.filePath("piano.wav"), 700, 200);
+        return script(dir, "audio-separator", QString(R"sh(
+out=""; norm=""
+while [ $# -gt 1 ]; do case "$1" in --output_dir) out="$2"; shift;; --normalization) norm="$1 $2"; shift;; esac; shift; done
+echo "$norm $(basename "$1")" > '%1/asked'
+echo "Starting separation process for audio_file_path: $1"
+printf ' 50%%|#####     | 1/2 [00:16<00:16, 16.14s/it]\n'
+mkdir -p "$out" && for s in guitar piano; do cp '%1/'$s.wav "$out/"; done
+for s in vocals drums bass other; do cp '%1/guitar.wav' "$out/$s.wav"; done
+)sh").replace("%1", dir.path()).toUtf8());
     }
 
     class FakePicker : public FilePicker {

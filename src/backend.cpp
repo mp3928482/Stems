@@ -31,6 +31,7 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     connect(m_picker, &FilePicker::failed, this, &Backend::setError);
 
     connect(m_separator, &Separator::progress, this, &Backend::setProgress);
+    connect(m_separator, &Separator::stepChanged, this, &Backend::busyChanged);
     connect(m_separator, &Separator::finished, this, [this](const QString &folder) {
         const QString song = m_splitSong;
         m_splitSong.clear();
@@ -235,7 +236,9 @@ bool Backend::askUpgrade() const {
     const QString made = Separator::splitModel(m_separator->folderFor(m_ask, m_sixStems));
     if (m_separator->usesStemFission(m_sixStems))
         return made != Separator::stemFissionModel(true) && made != m_separator->modelFor(false);
-    return m_separator->usesRoformer(m_sixStems) && made != Separator::roformerModel();
+    if (made == Separator::combinedModel())
+        return false;
+    return m_separator->usesBoth(m_sixStems) || (m_separator->usesRoformer(m_sixStems) && made != Separator::roformerModel());
 }
 
 void Backend::setSource(const QString &song) {
@@ -318,7 +321,7 @@ void Backend::refreshDependencies() {
     const QList<Tool> tools{
         {"demucs", "Demucs", Separator::findEngine(), tr("Splits songs into stems"), {}, true,
          uv, {"tool", "list"}, R"(^demucs v(\S+))"},
-        {"stemfission", "Stem Fission", Separator::findStemFission(), tr("Cleaner 4-stem splits, on an NVIDIA card"), {}, false,
+        {"stemfission", "Stem Fission", Separator::findStemFission(), tr("Cleaner splits, on an NVIDIA card"), {}, false,
          uv, {"tool", "list"}, R"(^stem-fission v(\S+))"},
         {"roformer", "RoFormer", Separator::findRoformer(), tr("Cleaner guitar and piano in 6-stem splits"), {}, false,
          uv, {"tool", "list"}, R"(^audio-separator v(\S+))"},
@@ -476,8 +479,6 @@ void Backend::split(const QString &path, bool replace) {
 // The song that's open keeps playing while another one splits.
 void Backend::startSplit(const QString &path, bool six, bool replace) {
     m_splitSong = path;
-    m_splitRoformer = m_separator->usesRoformer(six);
-    m_splitStemFission = m_separator->usesStemFission(six);
     m_song = QFileInfo(path).completeBaseName();
     m_separator->start(path, six, replace);
     emit busyChanged();

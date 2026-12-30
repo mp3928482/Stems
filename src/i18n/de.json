@@ -234,11 +234,13 @@
   "Stem Fission could not be started (%1).": "Stem Fission konnte nicht gestartet werden (%1).",
   "Stem Fission is ready. 4-stem splits use it now.": "Stem Fission ist bereit. Aufteilungen in 4 Spuren nutzen es jetzt.",
   "Installing Stem Fission (a few GB now, and a 1.8 GB model on the first split)…": "Stem Fission wird installiert (jetzt einige GB, beim ersten Aufteilen ein Modell von 1,8 GB)…",
-  "Cleaner 4-stem splits, on an NVIDIA card": "Sauberere 4 Spuren, auf einer NVIDIA-Karte",
+  "Cleaner splits, on an NVIDIA card": "Sauberere Aufteilungen, auf einer NVIDIA-Karte",
   "%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.": "%1% — Stem Fission ist auf einer NVIDIA-Grafikkarte schnell und ohne sie sehr langsam.",
   "The first Stem Fission split downloads its model: 1.8 GB for v1-Small, 4.1 GB for v1-Large.": "Das erste Aufteilen mit Stem Fission lädt das Modell herunter: 1,8 GB für v1-Small, 4,1 GB für v1-Large.",
   "These stems were made with %1. Split again for cleaner stems with %2.": "Diese Spuren wurden mit %1 erstellt. Teile erneut auf für sauberere Spuren mit %2.",
   "4-stem model": "Modell für 4 Spuren",
   "Stem Fission makes much cleaner stems than Demucs, and wants an NVIDIA graphics card: v1-Small needs about 4 GB of its memory, v1-Large about 8 GB and roughly ten times as long.": "Stem Fission liefert viel sauberere Spuren als Demucs und braucht am besten eine NVIDIA-Grafikkarte: v1-Small belegt etwa 4 GB ihres Speichers, v1-Large etwa 8 GB und dauert ungefähr zehnmal so lange.",
-  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Installiere Stem Fission unter Abhängigkeiten für viel sauberere Spuren. Am besten mit einer NVIDIA-Grafikkarte. Bis dahin nutzen Aufteilungen in 4 Spuren Demucs."
+  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Installiere Stem Fission unter Abhängigkeiten für viel sauberere Spuren. Am besten mit einer NVIDIA-Grafikkarte. Bis dahin nutzen Aufteilungen in 4 Spuren Demucs.",
+  "ffmpeg could not be started.": "ffmpeg konnte nicht gestartet werden.",
+  "Stem Fission splits the song, then BS-RoFormer SW finds the guitar and piano in what's left: cleaner than BS-RoFormer SW alone. On an NVIDIA graphics card that takes about a minute; without one, much longer than the song. Songs split before keep their stems until you split them again.": "Stem Fission teilt den Song auf, dann findet BS-RoFormer SW Gitarre und Klavier im Rest: sauberer als BS-RoFormer SW allein. Auf einer NVIDIA-Grafikkarte dauert das etwa eine Minute, ohne sie viel länger als der Song. Bereits aufgeteilte Songs behalten ihre Spuren, bis du sie erneut aufteilst."
 }

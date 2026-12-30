@@ -23,7 +23,8 @@ class Backend : public QObject {
     // 6-stem splits use BS-RoFormer SW when it's installed, unless this is
     // turned off in Settings (then Demucs, which is faster).
     Q_PROPERTY(bool useRoformer READ useRoformer WRITE setUseRoformer NOTIFY useRoformerChanged)
-    // What a 6-stem split would run now: "BS-RoFormer SW" or "Demucs".
+    // What a 6-stem split would run now: "Stem Fission + BS-RoFormer SW",
+    // "BS-RoFormer SW" or "Demucs".
     Q_PROPERTY(QString sixStemModel READ sixStemModel NOTIFY sixStemModelChanged)
     // Stem Fission, a better model for 4-stem splits. Which one they use when
     // it's installed: "v1-small", "v1-large" or "demucs".
@@ -35,7 +36,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool splitting READ splitting NOTIFY busyChanged)
     Q_PROPERTY(bool downloading READ downloading NOTIFY busyChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)
-    // Whether the split running now uses BS-RoFormer SW (slower, bigger model).
+    // Which model the split running now is using at the moment.
     Q_PROPERTY(bool splittingWithRoformer READ splittingWithRoformer NOTIFY busyChanged)
     Q_PROPERTY(bool splittingWithStemFission READ splittingWithStemFission NOTIFY busyChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
@@ -97,8 +98,8 @@ public:
     bool splitting() const { return m_separator->running(); }
     bool downloading() const { return m_downloader->running(); }
     bool busy() const { return installing() || splitting() || downloading(); }
-    bool splittingWithRoformer() const { return splitting() && m_splitRoformer; }
-    bool splittingWithStemFission() const { return splitting() && m_splitStemFission; }
+    bool splittingWithRoformer() const { return splitting() && m_separator->stepModel() == Separator::roformerModel(); }
+    bool splittingWithStemFission() const { return splitting() && Separator::isStemFission(m_separator->stepModel()); }
     double progress() const { return m_progress; }
     QString status() const { return m_status; }
     QString song() const { return m_song; }
@@ -247,8 +248,6 @@ private:
     QList<Job> m_queue;
     // The song splitting now, and the stem count a download will split into.
     QString m_splitSong;
-    bool m_splitRoformer = false;
-    bool m_splitStemFission = false;
     bool m_downloadSix = false;
     QString m_readyFolder, m_readySource;
     bool m_sixStems = false;

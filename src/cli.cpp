@@ -25,10 +25,11 @@ const char *Usage = R"(Usage:
   stems check [--json]                Report whether Demucs and ffmpeg are installed
   stems split FILE [--six] [--model M] [--json]
                                       Split a song into ~/Music/Stems/ARTIST/SONG;
-                                      4 stems use Stem Fission and 6 stems
-                                      BS-RoFormer SW when they're installed
-                                      (--model v1-small, v1-large or demucs for 4;
-                                      --model roformer or demucs for 6)
+                                      4 stems use Stem Fission when it's installed;
+                                      6 stems BS-RoFormer SW, after Stem Fission
+                                      with both (--model v1-small, v1-large or
+                                      demucs for 4; --model roformer, for it
+                                      alone, or demucs for 6)
   stems split URL [--six] [--json]    Download a YouTube (or other) link's audio with
                                       yt-dlp into ~/Music/Stems/Downloads, then split it
   stems guitars FOLDER [--join] [--json]
@@ -203,11 +204,12 @@ int split(const Options &options) {
     Separator separator;
     const QString model = options.model.isEmpty() ? QSettings().value("sixStemModel", "roformer").toString() : options.model;
     separator.setPreferRoformer(model != "demucs");
+    separator.setCombineModels(options.model != "roformer");
     if (options.model == "roformer" && options.six && separator.roformer().isEmpty())
         return fail(options, QStringLiteral("audio-separator is not installed; run stems check"));
     if (options.model.startsWith("v1-")) {
         if (options.six)
-            return fail(options, QStringLiteral("Stem Fission makes 4 stems, not 6; leave out --six or --model"));
+            return fail(options, QStringLiteral("v1-small and v1-large are for 4 stems; leave out --six or --model"));
         if (separator.stemFission().isEmpty())
             return fail(options, QStringLiteral("Stem Fission is not installed; run stems check"));
     }

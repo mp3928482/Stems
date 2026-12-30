@@ -238,11 +238,13 @@
   "Stem Fission could not be started (%1).": "No se pudo iniciar Stem Fission (%1).",
   "Stem Fission is ready. 4-stem splits use it now.": "Stem Fission está listo. Las separaciones en 4 pistas lo usan ahora.",
   "Installing Stem Fission (a few GB now, and a 1.8 GB model on the first split)…": "Instalando Stem Fission (varios GB ahora y un modelo de 1,8 GB en la primera separación)…",
-  "Cleaner 4-stem splits, on an NVIDIA card": "4 pistas más limpias, con una tarjeta NVIDIA",
+  "Cleaner splits, on an NVIDIA card": "Separaciones más limpias, con una tarjeta NVIDIA",
   "%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.": "%1% — Stem Fission es rápido con una tarjeta gráfica NVIDIA y muy lento sin ella.",
   "The first Stem Fission split downloads its model: 1.8 GB for v1-Small, 4.1 GB for v1-Large.": "La primera separación con Stem Fission descarga su modelo: 1,8 GB para v1-Small, 4,1 GB para v1-Large.",
   "These stems were made with %1. Split again for cleaner stems with %2.": "Estas pistas se hicieron con %1. Vuelve a separar para obtener pistas más limpias con %2.",
   "4-stem model": "Modelo para 4 pistas",
   "Stem Fission makes much cleaner stems than Demucs, and wants an NVIDIA graphics card: v1-Small needs about 4 GB of its memory, v1-Large about 8 GB and roughly ten times as long.": "Stem Fission crea pistas mucho más limpias que Demucs y conviene tener una tarjeta gráfica NVIDIA: v1-Small necesita unos 4 GB de su memoria; v1-Large, unos 8 GB y tarda unas diez veces más.",
-  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Instala Stem Fission en Dependencias para obtener pistas mucho más limpias. Conviene tener una tarjeta gráfica NVIDIA. Hasta entonces, las separaciones en 4 pistas usan Demucs."
+  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Instala Stem Fission en Dependencias para obtener pistas mucho más limpias. Conviene tener una tarjeta gráfica NVIDIA. Hasta entonces, las separaciones en 4 pistas usan Demucs.",
+  "ffmpeg could not be started.": "No se pudo iniciar ffmpeg.",
+  "Stem Fission splits the song, then BS-RoFormer SW finds the guitar and piano in what's left: cleaner than BS-RoFormer SW alone. On an NVIDIA graphics card that takes about a minute; without one, much longer than the song. Songs split before keep their stems until you split them again.": "Stem Fission separa la canción y luego BS-RoFormer SW busca la guitarra y el piano en lo que queda: más limpio que BS-RoFormer SW solo. Con una tarjeta gráfica NVIDIA tarda alrededor de un minuto; sin ella, mucho más de lo que dura la canción. Las canciones ya separadas conservan sus pistas hasta que las separes de nuevo."
 }

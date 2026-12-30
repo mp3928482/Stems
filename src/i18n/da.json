@@ -234,11 +234,13 @@
   "Stem Fission could not be started (%1).": "Stem Fission kunne ikke startes (%1).",
   "Stem Fission is ready. 4-stem splits use it now.": "Stem Fission er klar. Opdelinger i 4 spor bruger den nu.",
   "Installing Stem Fission (a few GB now, and a 1.8 GB model on the first split)…": "Installerer Stem Fission (nogle GB nu og en model på 1,8 GB ved første opdeling)…",
-  "Cleaner 4-stem splits, on an NVIDIA card": "Renere opdeling i 4 spor, på et NVIDIA-kort",
+  "Cleaner splits, on an NVIDIA card": "Renere opdelinger på et NVIDIA-kort",
   "%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.": "%1% — Stem Fission er hurtig på et NVIDIA-grafikkort og meget langsom uden.",
   "The first Stem Fission split downloads its model: 1.8 GB for v1-Small, 4.1 GB for v1-Large.": "Den første opdeling med Stem Fission henter modellen: 1,8 GB for v1-Small, 4,1 GB for v1-Large.",
   "These stems were made with %1. Split again for cleaner stems with %2.": "Disse spor er lavet med %1. Del igen for renere spor med %2.",
   "4-stem model": "Model til 4 spor",
   "Stem Fission makes much cleaner stems than Demucs, and wants an NVIDIA graphics card: v1-Small needs about 4 GB of its memory, v1-Large about 8 GB and roughly ten times as long.": "Stem Fission laver meget renere spor end Demucs og kræver helst et NVIDIA-grafikkort: v1-Small bruger omkring 4 GB af dets hukommelse, v1-Large omkring 8 GB og cirka ti gange så lang tid.",
-  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Installér Stem Fission under Afhængigheder for meget renere spor. Det kræver helst et NVIDIA-grafikkort. Indtil da bruger opdelinger i 4 spor Demucs."
+  "Install Stem Fission under Dependencies for much cleaner stems. It wants an NVIDIA graphics card. Until then, 4-stem splits use Demucs.": "Installér Stem Fission under Afhængigheder for meget renere spor. Det kræver helst et NVIDIA-grafikkort. Indtil da bruger opdelinger i 4 spor Demucs.",
+  "ffmpeg could not be started.": "ffmpeg kunne ikke startes.",
+  "Stem Fission splits the song, then BS-RoFormer SW finds the guitar and piano in what's left: cleaner than BS-RoFormer SW alone. On an NVIDIA graphics card that takes about a minute; without one, much longer than the song. Songs split before keep their stems until you split them again.": "Stem Fission deler sangen, og derefter finder BS-RoFormer SW guitar og klaver i resten: renere end BS-RoFormer SW alene. På et NVIDIA-grafikkort tager det omkring et minut, uden et meget længere end sangen. Sange, der er delt før, beholder deres spor, indtil du deler dem igen."
 }
