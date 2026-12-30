@@ -60,6 +60,12 @@ class Backend : public QObject {
     // Stems folders opened lately, newest first: {folder, title, artist}.
     // artist is the folder they sit in, unless that's the stems folder itself.
     Q_PROPERTY(QVariantList recent READ recent NOTIFY recentChanged)
+    // The open song's guitar stem: whether there is one, whether it's divided
+    // into the guitars panned left, centre and right, and whether that's
+    // being done now.
+    Q_PROPERTY(bool hasGuitar READ hasGuitar NOTIFY guitarsChanged)
+    Q_PROPERTY(bool guitarsDivided READ guitarsDivided NOTIFY guitarsChanged)
+    Q_PROPERTY(bool dividingGuitars READ dividingGuitars NOTIFY guitarsChanged)
     Q_PROPERTY(QObject *mixer READ mixerObject CONSTANT)
 
 public:
@@ -103,6 +109,9 @@ public:
     static constexpr int maxRecent = 10;
     // The song the open stems were split from, if Stems split or opened it.
     QString source() const { return m_source; }
+    bool hasGuitar() const;
+    bool guitarsDivided() const;
+    bool dividingGuitars() const { return m_dividing; }
     Mixer *mixer() { return &m_mixer; }
     QObject *mixerObject() { return &m_mixer; }
 
@@ -127,6 +136,9 @@ public:
     Q_INVOKABLE void switchStems(bool six);
     // Answers to askSong: open the stems there are, split (again), or neither.
     Q_INVOKABLE void openExisting();
+    // Divides the open song's guitar stem into its guitars, or puts them
+    // back together.
+    Q_INVOKABLE void toggleGuitars();
     // Asks how to split the open song again.
     Q_INVOKABLE void resplit();
     Q_INVOKABLE void splitAgain();
@@ -173,6 +185,7 @@ signals:
     void sourceChanged();
     void dependenciesChanged();
     void recentChanged();
+    void guitarsChanged();
 
 private:
     void setError(const QString &message);
@@ -225,4 +238,7 @@ private:
     bool m_askRevertsCount = false;
     QVariantList m_dependencies;
     QStringList m_recent;
+    bool m_dividing = false;
+    // Where to go on from when the same song comes back with other stems.
+    double m_resumeAt = 0;
 };

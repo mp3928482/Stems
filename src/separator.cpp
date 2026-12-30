@@ -13,6 +13,9 @@
 
 #include <unistd.h>
 
+#include "guitars.h"
+#include "songinfo.h"
+
 Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *parent, const QString &roformer)
     : QObject(parent),
       m_root(stemsRoot.isEmpty() ? defaultRoot() : stemsRoot),
@@ -114,10 +117,11 @@ const QStringList &Separator::knownStems() {
     return names;
 }
 
-QStringList Separator::stemFiles(const QString &folder) {
+namespace {
+QStringList filesNamed(const QString &folder, const QStringList &names) {
     QStringList files;
     const QDir dir(folder);
-    for (const auto &name : knownStems())
+    for (const auto &name : names)
         for (const auto &extension : {"wav", "flac", "mp3"}) {
             const QString path = dir.filePath(name + "." + extension);
             if (QFileInfo(path).isFile()) {
@@ -127,15 +131,45 @@ QStringList Separator::stemFiles(const QString &folder) {
         }
     return files;
 }
+}
+
+QStringList Separator::stemFiles(const QString &folder) {
+    QStringList names = knownStems();
+    if (Guitars::isDivided(folder)) {
+        const qsizetype at = names.indexOf("guitar");
+        names.removeAt(at);
+        for (qsizetype i = 0; i < Guitars::partNames().size(); ++i)
+            names.insert(at + i, Guitars::partNames()[i]);
+    }
+    return filesNamed(folder, names);
+}
+
+QStringList Separator::allStemFiles(const QString &folder) {
+    return filesNamed(folder, knownStems() + Guitars::partNames());
+}
 
 QString Separator::folderFor(const QString &input, bool sixStems) const {
-    QString name = QFileInfo(input).completeBaseName().trimmed();
-    name.replace('/', '_');
-    if (name.isEmpty() || name.startsWith('.'))
-        name = "song" + name;
-    if (sixStems)
-        name += " (6 stems)";
-    return QDir(m_root).filePath(name);
+    const QDir root(m_root);
+    const QString suffix = sixStems ? QStringLiteral(" (6 stems)") : QString();
+    const auto named = [](const QString &name) {
+        const QString clean = SongInfo::folderName(name);
+        return clean.isEmpty() || clean.startsWith('.') ? "song" + clean : clean;
+    };
+    const QString unfiled = root.filePath(named(QFileInfo(input).completeBaseName()) + suffix);
+    const SongInfo song = SongInfo::of(input);
+    QString artist = SongInfo::folderName(song.artist);
+    // An artist's folder never hides, and never lands among the downloads.
+    if (artist.isEmpty() || artist.startsWith('.') || artist.compare("Downloads", Qt::CaseInsensitive) == 0)
+        return unfiled;
+    // "ZZ TOP" goes in the "ZZ Top" folder there is.
+    if (!QFileInfo(root.filePath(artist)).isDir())
+        for (const auto &existing : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            if (existing.compare(artist, Qt::CaseInsensitive) == 0 && !isStemsFolder(root.filePath(existing))) {
+                artist = existing;
+                break;
+            }
+    const QString filed = root.filePath(artist + "/" + named(song.title) + suffix);
+    return !isStemsFolder(filed) && isStemsFolder(unfiled) ? unfiled : filed;
 }
 
 double Separator::parseProgress(const QString &chunk, int *bars, int *barIndex, double *lastPercent) {
@@ -164,12 +198,12 @@ bool Separator::replaceStems(const QString &source, const QString &target, const
     if (!QDir().mkpath(backup))
         return false;
     QStringList movedOut;
-    for (const auto &file : stemFiles(target)) {
+    for (const auto &file : allStemFiles(target)) {
         if (!QDir().rename(file, QDir(backup).filePath(QFileInfo(file).fileName())))
             break;
         movedOut << file;
     }
-    bool ok = movedOut.size() == stemFiles(backup).size() && stemFiles(target).isEmpty();
+    bool ok = movedOut.size() == allStemFiles(backup).size() && allStemFiles(target).isEmpty();
     QStringList movedIn;
     for (const auto &file : ok ? stemFiles(source) : QStringList()) {
         const QString to = QDir(target).filePath(QFileInfo(file).fileName());
@@ -302,11 +336,11 @@ void Separator::handleFinished(int code, QProcess::ExitStatus status) {
     }
     const bool moved = m_replace && isStemsFolder(m_target)
         ? replaceStems(source, m_target, QDir(m_work->path()).filePath("old"))
-        : !QFileInfo::exists(m_target) && QDir().rename(source, m_target);
+        : !QFileInfo::exists(m_target) && QDir().mkpath(QFileInfo(m_target).path()) && QDir().rename(source, m_target);
     if (!moved) {
         // Old stems that couldn't be put back must outlive the work folder.
         const QString backup = QDir(m_work->path()).filePath("old");
-        if (!stemFiles(backup).isEmpty()) {
+        if (!allStemFiles(backup).isEmpty()) {
             m_work->setAutoRemove(false);
             m_work.reset();
             emit failed(tr("Could not move the stems into %1. The old stems are in %2.").arg(m_target, backup));

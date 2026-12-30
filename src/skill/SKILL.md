@@ -7,7 +7,8 @@ description: Split a song (an audio file or a YouTube link) into instrument stem
 
 `stems` splits audio with Demucs (or, for 6 stems, BS-RoFormer SW through
 audio-separator when it's installed) and writes one folder per song under
-`~/Music/Stems/<song>/` holding `vocals.wav`, `drums.wav`, `bass.wav`,
+`~/Music/Stems/<artist>/<song>/` (no artist folder when the tags and the
+name don't say who it's by) holding `vocals.wav`, `drums.wav`, `bass.wav`,
 `other.wav` (plus `guitar.wav` and `piano.wav` with `--six`). The original
 file is never changed. Every command takes `--json`, prints one JSON object
 on stdout, exits 0 or 1, and writes progress and errors to stderr.
@@ -20,6 +21,8 @@ stems split song.mp3 --six --model demucs --json  # 6 stems with Demucs (faster,
 stems split 'https://www.youtube.com/watch?v=…' --json  # downloads the audio with yt-dlp
                                         # into ~/Music/Stems/Downloads, then splits it;
                                         # the result also has "download": <audio file>
+stems guitars "<folder>" --json         # divide guitar.wav into guitar-left, -center, -right
+                                        # by stereo position; --join undoes it
 stems mix "<folder>" --mute vocals -o karaoke.wav --json
 stems mix "<folder>" --solo drums,bass -o rhythm.wav --json
 stems mix "<folder>" --cents -100 -o lower.wav --json  # pitch, -100..100 cents, tempo unchanged
@@ -37,6 +40,8 @@ stems open song.mp3                     # the GUI, to listen and solo/mute by ha
   `check` shows the command for audio-separator the same way.
 - Links are downloaded with yt-dlp (`stems check` shows whether it's there).
   Playlists are not expanded: only the linked video is downloaded.
+- `guitars` fails when all the guitars share one place in the mix. In `mix`,
+  `guitar` still names all of them once divided.
 - `--solo` wins over `--mute`, like on a mixing desk.
 - The app saves each song's mix to `<folder>/mix.json`; the CLI only reads it,
   with `--saved`, and never writes it.

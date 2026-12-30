@@ -15,6 +15,7 @@
 
 #include "backend.h"
 #include "downloader.h"
+#include "guitars.h"
 #include "mixer.h"
 #include "separator.h"
 
@@ -23,11 +24,14 @@ const char *Usage = R"(Usage:
   stems [open] [FILE]                 Open the app, optionally with a song or stems folder
   stems check [--json]                Report whether Demucs and ffmpeg are installed
   stems split FILE [--six] [--model M] [--json]
-                                      Split a song into stems under ~/Music/Stems;
+                                      Split a song into ~/Music/Stems/ARTIST/SONG;
                                       6 stems use BS-RoFormer SW when it's installed
                                       (--model demucs or --model roformer to choose)
   stems split URL [--six] [--json]    Download a YouTube (or other) link's audio with
                                       yt-dlp into ~/Music/Stems/Downloads, then split it
+  stems guitars FOLDER [--join] [--json]
+                                      Divide the guitar stem into the guitars panned
+                                      left, centre and right; --join puts them back
   stems mix FOLDER -o OUT.wav [--saved] [--mute a,b] [--solo a,b] [--cents N] [--json]
                                       Render a mix of a stems folder to a WAV file;
                                       --saved starts from the mix saved in the app,
@@ -39,6 +43,7 @@ struct Options {
     QStringList positional;
     bool json = false;
     bool six = false;
+    bool join = false;
     QString model;
     bool saved = false;
     int cents = 0;
@@ -61,6 +66,7 @@ Options parse(const QStringList &arguments) {
         };
         if (a == "--json") options.json = true;
         else if (a == "--six" || a == "--6") options.six = true;
+        else if (a == "--join") options.join = true;
         else if (a == "--saved") options.saved = true;
         else if (a == "--model") {
             options.model = value().toLower();
@@ -206,6 +212,18 @@ int split(const Options &options) {
     return succeed(options, result, lines.join('\n'));
 }
 
+int guitars(const Options &options) {
+    if (options.positional.size() != 1)
+        return fail(options, "guitars takes one stems folder");
+    const QString folder = options.positional.first();
+    if (!Separator::isStemsFolder(folder))
+        return fail(options, QStringLiteral("%1 has no stems in it").arg(folder));
+    const QString problem = options.join ? Guitars::rejoin(folder) : Guitars::divide(folder);
+    if (!problem.isEmpty())
+        return fail(options, problem);
+    return succeed(options, {{"folder", folder}, {"stems", stemsJson(folder)}}, Separator::stemFiles(folder).join('\n'));
+}
+
 int mix(const Options &options) {
     if (options.positional.size() != 1)
         return fail(options, "mix takes one stems folder");
@@ -232,14 +250,28 @@ int mix(const Options &options) {
         mixer.setCents(options.cents);
 
     const QStringList names = mixer.names();
-    for (const auto &name : options.mute + options.solo)
+    // "guitar" still means all of it once it's divided.
+    const auto expand = [&names](const QStringList &asked) {
+        QStringList list;
+        for (const auto &name : asked) {
+            if (name != "guitar" || names.contains(name)) {
+                list << name;
+                continue;
+            }
+            const QStringList parts = names.filter("guitar-");
+            list << (parts.isEmpty() ? QStringList{name} : parts);
+        }
+        return list;
+    };
+    const QStringList mute = expand(options.mute), solo = expand(options.solo);
+    for (const auto &name : mute + solo)
         if (!names.contains(name))
             return fail(options, QStringLiteral("no stem called %1 (there are: %2)").arg(name, names.join(", ")));
     // Flags set a stem's state outright, on top of a saved mix if asked for.
     for (int i = 0; i < names.size(); ++i) {
         const QModelIndex row = mixer.index(i);
-        if (options.mute.contains(names[i]) && !mixer.data(row, Mixer::MutedRole).toBool()) mixer.toggleMute(i);
-        if (options.solo.contains(names[i]) && !mixer.data(row, Mixer::SoloedRole).toBool()) mixer.toggleSolo(i);
+        if (mute.contains(names[i]) && !mixer.data(row, Mixer::MutedRole).toBool()) mixer.toggleMute(i);
+        if (solo.contains(names[i]) && !mixer.data(row, Mixer::SoloedRole).toBool()) mixer.toggleSolo(i);
     }
     QString output = options.output;
     if (!output.endsWith(".wav", Qt::CaseInsensitive))
@@ -265,7 +297,7 @@ int installSkill(const Options &options) {
 bool Cli::isCommand(const QStringList &arguments) {
     if (arguments.size() < 2)
         return false;
-    static const QStringList commands{"check", "split", "mix", "skill", "help", "--help", "-h", "--version"};
+    static const QStringList commands{"check", "split", "guitars", "mix", "skill", "help", "--help", "-h", "--version"};
     return commands.contains(arguments[1]);
 }
 
@@ -284,6 +316,7 @@ int Cli::run(const QStringList &arguments) {
         return fail(options, options.error);
     if (command == "check") return check(options);
     if (command == "split") return split(options);
+    if (command == "guitars") return guitars(options);
     if (command == "mix") return mix(options);
     if (command == "skill" && arguments.value(2) == "install") return installSkill(options);
     std::fputs(Usage, stderr);

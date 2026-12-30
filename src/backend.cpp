@@ -8,7 +8,11 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QPointer>
+#include <QThreadPool>
 #include <QTimer>
+
+#include "guitars.h"
 
 Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloader, QObject *parent)
     : QObject(parent), m_picker(picker), m_separator(separator),
@@ -80,6 +84,7 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     });
 
     connect(&m_mixer, &Mixer::loadFailed, this, &Backend::setError);
+    connect(&m_mixer, &Mixer::loadedChanged, this, &Backend::guitarsChanged);
     connect(&m_mixer, &Mixer::saveFailed, this, &Backend::setError);
 
     // Each song comes back the way it was left: pitch, mutes, solos, volumes.
@@ -90,6 +95,9 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
         rememberRecent(m_mixer.folder());
         if (m_mixer.restoreSettings())
             setNotice(tr("Restored this song's mix"));
+        if (m_resumeAt > 0)
+            m_mixer.seek(m_resumeAt);
+        m_resumeAt = 0;
     });
     connect(&m_mixer, &Mixer::audioFailed, this, &Backend::setError);
 
@@ -420,7 +428,7 @@ void Backend::openPath(const QString &path) {
             setError(tr("%1 has no stems in it.").arg(info.fileName()));
         return;
     }
-    if (Separator::knownStems().contains(info.completeBaseName()) && Separator::isStemsFolder(info.absolutePath())) {
+    if ((Separator::knownStems() + Guitars::partNames()).contains(info.completeBaseName()) && Separator::isStemsFolder(info.absolutePath())) {
         setSource({});
         loadFolder(info.absolutePath());
         return;
@@ -508,7 +516,52 @@ void Backend::dismissReady() {
     emit readyChanged();
 }
 
+bool Backend::hasGuitar() const {
+    return m_mixer.loaded() && (m_mixer.names().contains("guitar") || guitarsDivided());
+}
+
+bool Backend::guitarsDivided() const {
+    return m_mixer.loaded() && m_mixer.names().contains(Guitars::partNames().first());
+}
+
+void Backend::toggleGuitars() {
+    if (m_dividing || !m_mixer.loaded())
+        return;
+    if (!hasGuitar()) {
+        setError(tr("This song has no guitar stem. Split it into 6 stems first."));
+        return;
+    }
+    // A split that's about to replace these stems would undo this.
+    if (splitting() && !m_source.isEmpty() && m_splitSong == m_source) {
+        setNotice(tr("This song is being split again. Divide its guitars after that."));
+        return;
+    }
+    setError({});
+    const QString folder = m_mixer.folder();
+    const bool rejoin = guitarsDivided();
+    m_dividing = true;
+    emit guitarsChanged();
+    QPointer<Backend> guard(this);
+    QThreadPool::globalInstance()->start([guard, folder, rejoin] {
+        const QString problem = rejoin ? Guitars::rejoin(folder) : Guitars::divide(folder);
+        QMetaObject::invokeMethod(qApp, [guard, folder, problem] {
+            if (!guard)
+                return;
+            guard->m_dividing = false;
+            emit guard->guitarsChanged();
+            if (!problem.isEmpty()) {
+                guard->setError(problem);
+            } else if (guard->m_mixer.loaded() && guard->m_mixer.folder() == folder) {
+                const double at = guard->m_mixer.position();
+                guard->loadFolder(folder);
+                guard->m_resumeAt = at;
+            }
+        });
+    });
+}
+
 void Backend::loadFolder(const QString &folder) {
+    m_resumeAt = 0;
     // Opening any stems answers a waiting "ready" for the same ones.
     if (folder == m_readyFolder)
         dismissReady();

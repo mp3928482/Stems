@@ -215,5 +215,20 @@
   "Open it": "Öffnen",
   "Later": "Später",
   "%1% — BS-RoFormer SW takes about three times as long as the song.": "%1% — BS-RoFormer SW braucht etwa dreimal so lange wie der Song.",
-  "The first BS-RoFormer SW split downloads its model, about 700 MB.": "Das erste Aufteilen mit BS-RoFormer SW lädt das Modell herunter, etwa 700 MB."
+  "The first BS-RoFormer SW split downloads its model, about 700 MB.": "Das erste Aufteilen mit BS-RoFormer SW lädt das Modell herunter, etwa 700 MB.",
+  "Guitar left": "Gitarre links",
+  "Guitar center": "Gitarre Mitte",
+  "Guitar right": "Gitarre rechts",
+  "Divide": "Teilen",
+  "Join": "Verbinden",
+  "Divide into the guitars on the left, center and right (G)": "In die Gitarren links, in der Mitte und rechts teilen (G)",
+  "Back to one guitar stem (G)": "Zurück zu einer Gitarrenspur (G)",
+  "Divide the guitar stem into its guitars, or join them": "Die Gitarrenspur in ihre Gitarren teilen oder wieder verbinden",
+  "There is no guitar stem here. Split the song into 6 stems first.": "Hier gibt es keine Gitarrenspur. Teile den Song zuerst in 6 Spuren auf.",
+  "The guitars in this song all sit in the same place in the mix, so they can't be divided.": "Die Gitarren in diesem Song liegen alle an derselben Stelle im Mix und lassen sich nicht teilen.",
+  "The guitar stem changed while it was being divided. Try again.": "Die Gitarrenspur hat sich beim Teilen geändert. Versuche es noch einmal.",
+  "There is no guitar stem here to go back to.": "Hier gibt es keine Gitarrenspur, zu der es zurückgehen könnte.",
+  "Could not delete %1.": "%1 konnte nicht gelöscht werden.",
+  "This song has no guitar stem. Split it into 6 stems first.": "Dieser Song hat keine Gitarrenspur. Teile ihn zuerst in 6 Spuren auf.",
+  "This song is being split again. Divide its guitars after that.": "Dieser Song wird gerade neu aufgeteilt. Teile die Gitarren danach."
 }

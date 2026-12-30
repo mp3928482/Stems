@@ -100,6 +100,9 @@ ApplicationWindow {
         case "drums": return "#e8c547"
         case "bass": return "#4f9cf0"
         case "guitar": return "#f2763a"
+        case "guitar-left": return "#f2763a"
+        case "guitar-center": return "#f59f5c"
+        case "guitar-right": return "#d9573f"
         case "piano": return "#3fc6b4"
         case "other": return "#a98bf0"
         }
@@ -114,6 +117,9 @@ ApplicationWindow {
         case "drums": return qsTr("Drums")
         case "bass": return qsTr("Bass")
         case "guitar": return qsTr("Guitar")
+        case "guitar-left": return qsTr("Guitar left")
+        case "guitar-center": return qsTr("Guitar center")
+        case "guitar-right": return qsTr("Guitar right")
         case "piano": return qsTr("Piano")
         case "other": return qsTr("Other")
         }
@@ -203,6 +209,7 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Paste]; context: Qt.ApplicationShortcut; enabled: !linkDialog.visible; onActivated: backend.pasteLink() }
     Shortcut { sequence: "L"; context: Qt.ApplicationShortcut; enabled: !linkDialog.visible; onActivated: linkDialog.show() }
     Shortcut { sequences: ["E", "Ctrl+E"]; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: backend.exportMix() }
+    Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: backend.toggleGuitars() }
     Shortcut { sequence: "F"; context: Qt.ApplicationShortcut; onActivated: backend.showFolder() }
     Shortcut { sequence: "R"; context: Qt.ApplicationShortcut; onActivated: recentMenu.toggle() }
     Shortcut { sequence: "I"; context: Qt.ApplicationShortcut; enabled: !backend.engineReady; onActivated: backend.installEngine() }
@@ -237,7 +244,7 @@ ApplicationWindow {
     Shortcut { sequences: [StandardKey.Undo]; context: Qt.ApplicationShortcut; onActivated: mixer.undo() }
     Shortcut { sequences: [StandardKey.Redo, "Ctrl+Shift+Z"]; context: Qt.ApplicationShortcut; onActivated: mixer.redo() }
     Repeater {
-        model: 6
+        model: 8
         Item {
             Shortcut { sequence: String(index + 1); context: Qt.ApplicationShortcut; enabled: mixer.loaded; onActivated: mixer.toggleMute(index) }
             Shortcut { sequence: "Ctrl+" + (index + 1); context: Qt.ApplicationShortcut; onActivated: mixer.toggleSolo(index) }

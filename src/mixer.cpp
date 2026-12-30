@@ -394,7 +394,14 @@ void Mixer::findSections() {
     const int generation = ++m_sectionsGeneration;
     std::vector<QByteArray> pcm;
     QStringList names;
+    // A divided guitar counts as the one stem it was, so dividing it doesn't
+    // move the sections.
+    std::vector<QByteArray> guitars;
     for (const auto &track : m_tracks) {
+        if (track.name.startsWith("guitar-")) {
+            guitars.push_back(track.pcm);
+            continue;
+        }
         pcm.push_back(track.pcm);
         names << track.name;
     }
@@ -405,7 +412,23 @@ void Mixer::findSections() {
     emit sectionsChanged();
 
     QPointer<Mixer> guard(this);
-    QThreadPool::globalInstance()->start([guard, generation, pcm, names, beats, frames] {
+    QThreadPool::globalInstance()->start([guard, generation, pcm, names, beats, frames, guitars]() mutable {
+        if (!guitars.empty()) {
+            QByteArray whole;
+            for (const auto &part : guitars) {
+                if (part.size() > whole.size())
+                    whole.append(part.size() - whole.size(), 0);
+                auto *sum = reinterpret_cast<qint16 *>(whole.data());
+                const auto *add = reinterpret_cast<const qint16 *>(part.constData());
+                for (qsizetype i = 0; i < part.size() / 2; ++i)
+                    sum[i] = qint16(std::clamp(int(sum[i]) + add[i], -32768, 32767));
+            }
+            // Where the whole stem would be, before piano and other.
+            const qsizetype piano = names.indexOf("piano"), other = names.indexOf("other");
+            const qsizetype at = piano >= 0 ? piano : other >= 0 ? other : names.size();
+            names.insert(at, "guitar");
+            pcm.insert(pcm.begin() + at, whole);
+        }
         std::vector<Structure::Stem> stems;
         for (size_t i = 0; i < pcm.size(); ++i)
             stems.push_back({names[int(i)], reinterpret_cast<const qint16 *>(pcm[i].constData()),
@@ -920,7 +943,9 @@ bool Mixer::restoreSettings() {
     m_cents = qBound(-PitchShifter::MaxCents, root.value("cents").toInt(0), PitchShifter::MaxCents);
     const QJsonObject stems = root.value("stems").toObject();
     for (auto &track : m_tracks) {
-        const QJsonObject saved = stems.value(track.name).toObject();
+        // A guitar that's just been divided starts out as the whole one was.
+        const QString name = !stems.contains(track.name) && track.name.startsWith("guitar-") ? "guitar" : track.name;
+        const QJsonObject saved = stems.value(name).toObject();
         track.muted = saved.value("muted").toBool(false);
         track.soloed = saved.value("soloed").toBool(false);
         track.volume = qBound(0.0, saved.value("volume").toDouble(1.0), 1.0);

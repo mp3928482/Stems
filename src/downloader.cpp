@@ -68,7 +68,10 @@ QStringList Downloader::arguments(const QString &folder, const QString &url) {
             // reads it through ffmpeg, and every conversion loses a little.
             "-f", "bestaudio/best", "-x",
             "--trim-filenames", "150",
-            "-o", QDir(folder).filePath("%(title)s.%(ext)s"),
+            // YouTube Music's titles leave out the artist, which the stems are
+            // filed under. Without one listed, it adds nothing: the uploader
+            // could be anyone.
+            "-o", QDir(folder).filePath("%(artists.0&{} - |)s%(title)s.%(ext)s"),
             "--print", "before_dl:" + TitleMark + "%(title)s",
             "--print", "after_move:" + FileMark + "%(filepath)s",
             "--no-simulate",

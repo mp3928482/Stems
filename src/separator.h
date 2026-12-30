@@ -9,8 +9,8 @@ class QTemporaryDir;
 
 // Splits one song into stems by running Demucs, or for 6 stems BS-RoFormer SW
 // through audio-separator when it's installed and chosen, and knows where
-// stems live: one folder per song under ~/Music/Stems (or the folder set in
-// Settings), holding vocals.wav, drums.wav and the rest, and split.json naming
+// stems live: one folder per song, filed under its artist, in ~/Music/Stems
+// (or the folder set in Settings), holding vocals.wav, drums.wav and the rest, and split.json naming
 // the model that made them. The original file is only ever read.
 class Separator : public QObject {
     Q_OBJECT
@@ -40,7 +40,9 @@ public:
     QString modelFor(bool sixStems) const { return usesRoformer(sixStems) ? roformerModel() : model(sixStems); }
     bool running() const { return m_process.state() != QProcess::NotRunning; }
 
-    // The stems folder a song splits into; the 6-stem model gets its own.
+    // The stems folder a song splits into: Artist/Title, or just the title
+    // when nothing says who it's by; the 6-stem model gets its own. Stems
+    // made before songs were filed by artist are found where they are.
     QString folderFor(const QString &input, bool sixStems) const;
 
     // Starts a split. A song that was split before finishes at once, unless
@@ -69,8 +71,11 @@ public:
     // made by Demucs), or empty for a folder that holds no stems.
     static QString splitModel(const QString &folder);
     static const QStringList &knownStems();
-    // The stem WAVs in a folder, in the order the mixer shows them.
+    // The stem WAVs in a folder, in the order the mixer shows them. Once the
+    // guitar stem is divided, its parts stand in for it.
     static QStringList stemFiles(const QString &folder);
+    // Every stem in a folder, a divided guitar's whole stem included.
+    static QStringList allStemFiles(const QString &folder);
     static bool isStemsFolder(const QString &folder) { return stemFiles(folder).size() >= 2; }
     // Moves the stems in source over the ones in target, leaving target's
     // other files (the saved mix, exports) alone. The old stems go to

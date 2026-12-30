@@ -81,8 +81,23 @@ Each song remembers its mix. The pitch, a tapped tempo, and every stem's
 mute, solo and volume are saved to `mix.json` in the song's stems folder as
 you change them, and come back the next time you open the song.
 
-Stems are saved in `~/Music/Stems/<song>/`, one WAV per instrument, so each
-song is split only once. Opening a song asks for 4 or 6 stems; if it's split
+Records often have several guitars, and the split puts them all in one guitar
+stem. **Divide** on that stem (or `G`) gives each its own track by where it
+sits in the mix: guitar left, guitar right and, when there's something there,
+guitar center. That suits most rock records, which put a different take on
+each side and often a lead or a third layer in the middle. It takes a few
+seconds and needs nothing installed. Played together, the parts are exactly
+the guitar stem again, which stays in the folder; **Join** goes back to it.
+Guitars that share a place in the mix can't be told apart: they stay together,
+and when the whole song is like that, Stems says so. One panned only part of
+the way to a side ends up partly in the center track.
+
+Stems are saved in `~/Music/Stems/<artist>/<song>/`, one WAV per instrument, so
+each song is split only once. The artist comes from the file's tags, or from a
+name like `Artist - Title`, and a track number is left off. A song that says
+neither goes straight in `~/Music/Stems/`. Songs split before Stems filed them
+by artist keep working where they are; move them into an artist's folder
+yourself if you like. Opening a song asks for 4 or 6 stems; if it's split
 that way already, open those stems or split it again. **Split again** in the
 header does the same for the open song. Splitting again replaces the stems and
 keeps the saved mix and exports. Opening any stem in a stems folder goes
@@ -172,8 +187,8 @@ your system (`omarchy-update`).
 | `R` | Open a recent song |
 | `1`–`9` | Open a recent song (on the start screen) |
 | `Ctrl+V` | Split the YouTube link on the clipboard |
-| `1`–`6` | Mute a stem |
-| `Ctrl+1`–`6` | Solo a stem |
+| `1`–`8` | Mute a stem |
+| `Ctrl+1`–`8` | Solo a stem |
 | `↑` `↓` / `K` `J` | Select a stem |
 | `M` / `S` | Mute or solo the selected stem |
 | `+` / `-` | Selected stem louder or quieter |
@@ -191,6 +206,7 @@ your system (`omarchy-update`).
 | `E` | Export what's audible as a WAV |
 | `T` | Switch between 4 and 6 stems |
 | `,` | Settings |
+| `G` | Divide the guitar stem into its guitars, or join them |
 | `F` | Show the stems folder |
 | `I` | Install Demucs |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo or redo a mix change |
@@ -206,9 +222,10 @@ Every command works without a display, takes `--json`, and exits 0 or 1:
 
 ```sh
 stems check                                   # Is Demucs installed?
-stems split song.mp3 [--six]                  # Split into ~/Music/Stems/song/
+stems split song.mp3 [--six]                  # Split into ~/Music/Stems/Artist/Song/
 stems split song.mp3 --six --model demucs     # 6 stems with Demucs instead of BS-RoFormer SW
 stems split 'https://youtu.be/…'              # Download the audio, then split it
+stems guitars ~/Music/Stems/song [--join]     # Divide the guitar stem into its guitars
 stems mix ~/Music/Stems/song --mute vocals -o karaoke.wav
 stems mix ~/Music/Stems/song --solo drums,bass -o rhythm.wav
 stems mix ~/Music/Stems/song --saved -o as-i-left-it.wav    # The mix saved in the app

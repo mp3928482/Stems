@@ -219,5 +219,20 @@
   "Open it": "Abrir",
   "Later": "Depois",
   "%1% — BS-RoFormer SW takes about three times as long as the song.": "%1% — o BS-RoFormer SW leva cerca de três vezes a duração da música.",
-  "The first BS-RoFormer SW split downloads its model, about 700 MB.": "A primeira separação com o BS-RoFormer SW baixa o modelo, cerca de 700 MB."
+  "The first BS-RoFormer SW split downloads its model, about 700 MB.": "A primeira separação com o BS-RoFormer SW baixa o modelo, cerca de 700 MB.",
+  "Guitar left": "Guitarra esq.",
+  "Guitar center": "Guitarra centro",
+  "Guitar right": "Guitarra dir.",
+  "Divide": "Dividir",
+  "Join": "Juntar",
+  "Divide into the guitars on the left, center and right (G)": "Dividir nas guitarras da esquerda, do centro e da direita (G)",
+  "Back to one guitar stem (G)": "Voltar a uma só faixa de guitarra (G)",
+  "Divide the guitar stem into its guitars, or join them": "Dividir a faixa de guitarra nas suas guitarras, ou juntá-las",
+  "There is no guitar stem here. Split the song into 6 stems first.": "Não há faixa de guitarra aqui. Separe primeiro a música em 6 faixas.",
+  "The guitars in this song all sit in the same place in the mix, so they can't be divided.": "As guitarras desta música estão todas no mesmo lugar da mixagem, por isso não podem ser divididas.",
+  "The guitar stem changed while it was being divided. Try again.": "A faixa de guitarra mudou enquanto era dividida. Tente de novo.",
+  "There is no guitar stem here to go back to.": "Não há aqui uma faixa de guitarra para onde voltar.",
+  "Could not delete %1.": "Não foi possível excluir %1.",
+  "This song has no guitar stem. Split it into 6 stems first.": "Esta música não tem faixa de guitarra. Separe-a primeiro em 6 faixas.",
+  "This song is being split again. Divide its guitars after that.": "Esta música está sendo separada de novo. Divida as guitarras depois."
 }

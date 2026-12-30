@@ -10,6 +10,7 @@ HEADERS += \
     src/cli.h \
     src/downloader.h \
     src/filepicker.h \
+    src/guitars.h \
     src/mixer.h \
     src/pitchshifter.h \
     src/portalfilepicker.h \
@@ -17,6 +18,7 @@ HEADERS += \
     src/structure.h \
     src/tempo.h \
     src/singleinstance.h \
+    src/songinfo.h \
     src/theme.h \
     src/translator.h
 
@@ -25,6 +27,7 @@ SOURCES += \
     src/backend.cpp \
     src/cli.cpp \
     src/downloader.cpp \
+    src/guitars.cpp \
     src/mixer.cpp \
     src/pitchshifter.cpp \
     src/portalfilepicker.cpp \
@@ -32,6 +35,7 @@ SOURCES += \
     src/structure.cpp \
     src/tempo.cpp \
     src/singleinstance.cpp \
+    src/songinfo.cpp \
     src/theme.cpp \
     src/translator.cpp
 

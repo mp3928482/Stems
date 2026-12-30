@@ -45,7 +45,8 @@ Rectangle {
 
     RowLayout {
         anchors.fill: parent
-        anchors.margins: 10
+        // Eight stems in a small window: tighter, so nothing runs over.
+        anchors.margins: row.height < 90 ? 5 : 10
         anchors.leftMargin: 14
         spacing: 14
 
@@ -96,6 +97,7 @@ Rectangle {
                 Slider {
                     id: volumeSlider
                     Layout.fillWidth: true
+                    Layout.preferredHeight: 26
                     from: 0
                     to: 1
                     stepSize: 0.01
@@ -112,6 +114,20 @@ Rectangle {
                               .toLocaleString(Qt.locale(), "f", 0) + "%"
                     color: "#8a8a93"
                     font.features: { "tnum": 1 }
+                }
+                // Several guitars often share this stem: divide them by
+                // where they sit in the mix, or put them back together.
+                ChipButton {
+                    objectName: "guitarsButton"
+                    Layout.preferredHeight: 26
+                    visible: row.name === "guitar" || row.name === "guitar-left"
+                    enabled: !backend.dividingGuitars
+                    text: backend.dividingGuitars ? "…" : row.name === "guitar" ? qsTr("Divide") : qsTr("Join")
+                    onClicked: backend.toggleGuitars()
+                    ToolTip.visible: hovered
+                    ToolTip.delay: 600
+                    ToolTip.text: row.name === "guitar" ? qsTr("Divide into the guitars on the left, center and right (G)")
+                                                        : qsTr("Back to one guitar stem (G)")
                 }
             }
         }

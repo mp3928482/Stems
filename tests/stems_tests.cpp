@@ -21,6 +21,8 @@
 #include "tempo.h"
 #include "theme.h"
 #include "translator.h"
+#include "guitars.h"
+#include "songinfo.h"
 
 class StemsTests : public QObject {
     Q_OBJECT
@@ -118,6 +120,203 @@ private slots:
         QCOMPARE(separator.folderFor("/x/My Song.mp3", false), QString("/music/Stems/My Song"));
         QCOMPARE(separator.folderFor("/x/My Song.mp3", true), QString("/music/Stems/My Song (6 stems)"));
         QCOMPARE(separator.folderFor("/x/.hidden.mp3", false), QString("/music/Stems/song.hidden"));
+    }
+
+    void songInfoFindsTheArtist()
+    {
+        auto check = [](const SongInfo &info, const char *artist, const char *title) {
+            QCOMPARE(info.artist, QString::fromUtf8(artist));
+            QCOMPARE(info.title, QString::fromUtf8(title));
+        };
+        check(SongInfo::from("Foo Fighters - Monkey Wrench"), "Foo Fighters", "Monkey Wrench");
+        check(SongInfo::from("Foo Fighters - Foo Fighters - Everlong"), "Foo Fighters", "Everlong");
+        check(SongInfo::from("My Song"), "", "My Song");
+        check(SongInfo::from("Twenty-One"), "", "Twenty-One");
+        // Tags win over the name, and the title keeps what tells versions apart.
+        check(SongInfo::from("Creep (album version)", "Stone Temple Pilots"), "Stone Temple Pilots", "Creep (album version)");
+        check(SongInfo::from("Rush - Subdivisions (HQ)", "Rush"), "Rush", "Subdivisions (HQ)");
+        check(SongInfo::from("Overture - Live", "Rush"), "Rush", "Overture - Live");
+        // Track numbers go; numbers that are part of the name stay.
+        check(SongInfo::from("04 Limelight", "Rush"), "Rush", "Limelight");
+        check(SongInfo::from("19 No More Tears", "Ozzy Osbourne", "19/20"), "Ozzy Osbourne", "No More Tears");
+        check(SongInfo::from("12 - Rush - Limelight"), "Rush", "Limelight");
+        check(SongInfo::from("99 Luftballons", "Nena", "3"), "Nena", "99 Luftballons");
+        check(SongInfo::from("2112", "Rush", "1"), "Rush", "2112");
+    }
+
+    void songInfoReadsTags()
+    {
+        QTemporaryDir dir;
+        const QString song = dir.filePath("04 Tune.mp3");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "sine=duration=0.2", "-metadata", "artist=Band feat. Guest",
+                                              "-metadata", "album_artist=Band", song}), 0);
+        QCOMPARE(SongInfo::of(song).artist, QString("Band"));
+        // Opus keeps its tags on the stream.
+        const QString opus = dir.filePath("Tune.opus");
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", "sine=duration=0.2", "-c:a", "libopus",
+                                              "-metadata", "artist=Other Band", opus}), 0);
+        QCOMPARE(SongInfo::of(opus).artist, QString("Other Band"));
+    }
+
+    void separatorFilesSongsByArtist()
+    {
+        QTemporaryDir dir;
+        Separator separator(dir.filePath("Stems"), script(dir, "demucs", R"(
+out=""; model=""
+while [ $# -gt 1 ]; do case "$1" in -o) out="$2"; shift;; -n) model="$2"; shift;; esac; shift; done
+echo "Separating track $1"
+mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$model/$s.wav"; done
+)"));
+        QCOMPARE(separator.folderFor("/x/Rush - Limelight.mp3", true), dir.filePath("Stems/Rush/Limelight (6 stems)"));
+        QCOMPARE(separator.folderFor("/x/Downloads - Tune.mp3", false), dir.filePath("Stems/Downloads - Tune"));
+        // An artist folder that differs only in case is the same artist.
+        QDir().mkpath(dir.filePath("Stems/ZZ Top"));
+        QCOMPARE(separator.folderFor("/x/ZZ TOP - Tush.mp3", false), dir.filePath("Stems/ZZ Top/Tush"));
+
+        write(dir.filePath("Rush - Limelight.mp3"), "x");
+        QSignalSpy finished(&separator, &Separator::finished);
+        separator.start(dir.filePath("Rush - Limelight.mp3"), false);
+        QVERIFY(finished.wait(5000));
+        QCOMPARE(finished.first().first().toString(), dir.filePath("Stems/Rush/Limelight"));
+        QCOMPARE(Separator::stemFiles(dir.filePath("Stems/Rush/Limelight")).size(), 4);
+
+        // Stems from before songs were filed stay in use where they are.
+        const QString old = dir.filePath("Stems/Toto - Africa");
+        QDir().mkpath(old);
+        write(old + "/vocals.wav", "x");
+        write(old + "/drums.wav", "x");
+        QCOMPARE(separator.folderFor("/x/Toto - Africa.mp3", false), old);
+        QCOMPARE(separator.folderFor("/x/Toto - Africa.mp3", true), dir.filePath("Stems/Toto/Africa (6 stems)"));
+    }
+
+    // Three unrelated guitars, one on each side and one in the middle.
+    static QByteArray panned(double left, double center, double right, int seconds = 6)
+    {
+        const qint64 frames = qint64(seconds) * 44100;
+        QByteArray pcm(frames * 4, 0);
+        auto *out = reinterpret_cast<qint16 *>(pcm.data());
+        const auto voice = [](double t, double base, double pace) {
+            const double note = base * std::pow(2, int(t * pace) % 5 / 12.0);
+            double v = 0;
+            for (int h = 1; h <= 6; ++h)
+                v += std::sin(2 * M_PI * note * h * t) / h;
+            return v * std::exp(-std::fmod(t * pace, 1.0) * 2);
+        };
+        for (qint64 i = 0; i < frames; ++i) {
+            const double t = double(i) / 44100;
+            const double c = center * voice(t, 311, 3);
+            out[2 * i] = qint16(5000 * (left * voice(t, 110, 2) + c));
+            out[2 * i + 1] = qint16(5000 * (right * voice(t, 174, 2.5) + c));
+        }
+        return pcm;
+    }
+
+    // How far below the wanted part everything else in it lies, in dB.
+    static double clean(const QByteArray &got, const QByteArray &wanted, int side)
+    {
+        const auto *g = reinterpret_cast<const qint16 *>(got.constData()), *w = reinterpret_cast<const qint16 *>(wanted.constData());
+        double signal = 0, error = 0;
+        for (qsizetype i = side; i < wanted.size() / 2; i += 2) {
+            signal += double(w[i]) * w[i];
+            error += double(g[i] - w[i]) * (g[i] - w[i]);
+        }
+        return 10 * std::log10(signal / std::max(1.0, error));
+    }
+
+    void guitarsComeApartByWhereTheySit()
+    {
+        const QByteArray song = panned(1, 1, 1);
+        const qint64 frames = song.size() / 4;
+        const Guitars::Parts parts = Guitars::separate(reinterpret_cast<const qint16 *>(song.constData()), frames);
+        QVERIFY(parts.divided());
+        QVERIFY(!parts.center.isEmpty());
+        const double l = clean(parts.left, panned(1, 0, 0), 0), c = clean(parts.center, panned(0, 1, 0), 0),
+                     r = clean(parts.right, panned(0, 0, 1), 1);
+        QVERIFY2(l > 10 && c > 10 && r > 10, qPrintable(QString("left %1 center %2 right %3 dB").arg(l).arg(c).arg(r)));
+
+        // Together they're the guitar stem again, sample for sample.
+        const auto at = [](const QByteArray &pcm, qsizetype i) { return int(reinterpret_cast<const qint16 *>(pcm.constData())[i]); };
+        for (qsizetype i = 0; i < frames * 2; ++i)
+            QCOMPARE(at(parts.left, i) + at(parts.center, i) + at(parts.right, i), at(song, i));
+
+        // Nothing in the middle: just the two sides.
+        const QByteArray two = panned(1, 0, 1);
+        const Guitars::Parts sides = Guitars::separate(reinterpret_cast<const qint16 *>(two.constData()), frames);
+        QVERIFY(sides.divided());
+        QVERIFY(sides.center.isEmpty());
+        // One place, silence and nothing at all can't be divided.
+        for (const QByteArray &one : {panned(0, 1, 0), panned(1, 0, 0), panned(0, 0, 0), QByteArray()})
+            QVERIFY(!Guitars::separate(reinterpret_cast<const qint16 *>(one.constData()), one.size() / 4).divided());
+    }
+
+    static bool writePcm(const QString &path, const QByteArray &pcm)
+    {
+        write(path + ".raw", pcm);
+        const bool ok = QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "s16le", "-ar", "44100", "-ac", "2", "-i", path + ".raw", path}) == 0;
+        return QFile::remove(path + ".raw") && ok;
+    }
+
+    void backendDividesAndJoinsGuitars()
+    {
+        QTemporaryDir dir;
+        const QString folder = dir.filePath("Tune (6 stems)");
+        QDir().mkpath(folder);
+        QVERIFY(writePcm(folder + "/guitar.wav", panned(1, 1, 1)));
+        QVERIFY(writePcm(folder + "/bass.wav", panned(0, 1, 0)));
+        write(folder + "/mix.json", R"({"version":1,"stems":{"guitar":{"volume":0.5}}})");
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/bin/false");
+        Backend backend(&picker, &separator);
+        backend.openPath(folder);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.mixer()->loaded(), 10000);
+        QVERIFY(backend.hasGuitar() && !backend.guitarsDivided());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.mixer()->findingSections(), 10000);
+        const QVariantList sections = backend.mixer()->sections();
+        backend.mixer()->seek(3);
+
+        backend.toggleGuitars();
+        QVERIFY(backend.dividingGuitars());
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.dividingGuitars() && backend.guitarsDivided(), 20000);
+        QCOMPARE(backend.mixer()->names(), QStringList({"bass", "guitar-left", "guitar-center", "guitar-right"}));
+        QCOMPARE(backend.mixer()->position(), 3.0);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.mixer()->findingSections(), 10000);
+        QCOMPARE(backend.mixer()->sections(), sections);
+        QCOMPARE(backend.mixer()->data(backend.mixer()->index(1), Mixer::VolumeRole).toDouble(), 0.5);
+        QVERIFY(QFileInfo::exists(folder + "/guitar.wav"));
+
+        backend.toggleGuitars();
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.dividingGuitars() && backend.mixer()->loaded() && !backend.guitarsDivided(), 10000);
+        QCOMPARE(backend.mixer()->names(), QStringList({"bass", "guitar"}));
+        QVERIFY(!QFileInfo::exists(folder + "/guitar-left.wav"));
+
+        // Without a guitar stem to go back to, the parts are never deleted.
+        QCOMPARE(Guitars::divide(folder), QString());
+        QVERIFY(QFile::remove(folder + "/guitar.wav"));
+        QVERIFY(!Guitars::rejoin(folder).isEmpty());
+        QVERIFY(Guitars::isDivided(folder));
+
+        // One guitar in the middle: says so, and leaves nothing behind.
+        QCOMPARE(Guitars::rejoin(dir.path()).isEmpty(), false);
+        const QString one = dir.filePath("One");
+        QDir().mkpath(one);
+        QVERIFY(writePcm(one + "/guitar.wav", panned(0, 1, 0)));
+        QVERIFY(!Guitars::divide(one).isEmpty());
+        QCOMPARE(QDir(one).entryList(QDir::Files), QStringList{"guitar.wav"});
+        QSettings().remove("recent");
+    }
+
+    void splittingAgainDropsTheOldGuitarParts()
+    {
+        QTemporaryDir dir;
+        for (const char *folder : {"old", "new"})
+            QDir().mkpath(dir.filePath(folder));
+        for (const char *name : {"vocals", "guitar", "guitar-left", "guitar-right"})
+            write(dir.filePath(QString("old/%1.wav").arg(name)), "old");
+        for (const char *name : {"vocals", "guitar"})
+            write(dir.filePath(QString("new/%1.wav").arg(name)), "new");
+        QCOMPARE(Separator::stemFiles(dir.filePath("old")).size(), 3);
+        QVERIFY(Separator::replaceStems(dir.filePath("new"), dir.filePath("old"), dir.filePath("backup")));
+        QCOMPARE(QDir(dir.filePath("old")).entryList(QDir::Files), QStringList({"guitar.wav", "vocals.wav"}));
     }
 
     void separatorListsStemsInOrder()
@@ -835,6 +1034,7 @@ exit 1
         const QStringList arguments = Downloader::arguments("/tmp/x", "https://youtu.be/abc");
         QCOMPARE(arguments.mid(arguments.size() - 2), QStringList({"--", "https://youtu.be/abc"}));
         QVERIFY(arguments.contains("--no-playlist"));
+        QCOMPARE(arguments.value(arguments.indexOf("-o") + 1), QString("/tmp/x/%(artists.0&{} - |)s%(title)s.%(ext)s"));
     }
 
     void downloaderParsesProgress()
