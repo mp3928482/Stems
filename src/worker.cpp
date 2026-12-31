@@ -291,9 +291,8 @@ void Worker::packStems(const QString &folder) {
 }
 
 void Worker::sendWaves(const WavePieces &pieces) {
-    QJsonObject message = Waves::toJson(pieces);
-    message.insert("type", "waveform");
-    send(message);
+    for (const auto &message : Waves::messages(pieces))
+        send(message);
 }
 
 void Worker::sendStems() {

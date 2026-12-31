@@ -613,6 +613,25 @@ private slots:
         QSettings().clear();
     }
 
+    // A picture of a long concert mustn't be taken for a broken connection.
+    void sendsWaveformsOfLongSongs()
+    {
+        WavePieces pieces;
+        const QByteArray level(2 * 3600 * Waveform::PerSecond, 'x');
+        for (const auto *name : {"vocals", "drums", "bass", "guitar", "piano", "other"})
+            pieces << WavePiece{name, 0, true, {level, level}};
+        QStringList came;
+        Protocol::Reader reader;
+        reader.message = [&](const QJsonObject &message) {
+            for (const auto &piece : Waves::fromJson(message))
+                if (piece.whole && piece.wave.peaks == level)
+                    came << piece.stem;
+        };
+        for (const auto &message : Waves::messages(pieces))
+            QVERIFY(reader.feed(Protocol::encode(message)));
+        QCOMPARE(came, (QStringList{"vocals", "drums", "bass", "guitar", "piano", "other"}));
+    }
+
     void wakesOverTheNetwork()
     {
         const QByteArray packet = WakeOnLan::packet("84:47:09:16:0d:d1");

@@ -6,6 +6,7 @@
 #include <cmath>
 #include <unistd.h>
 
+#include "protocol.h"
 #include "separator.h"
 
 namespace {
@@ -68,6 +69,17 @@ QJsonObject Waves::toJson(const WavePieces &pieces) {
                                             QString::fromLatin1(piece.wave.loudness.toBase64())});
     return {{"from", pieces.isEmpty() ? 0 : pieces.first().from}, {"whole", !pieces.isEmpty() && pieces.first().whole},
             {"stems", stems}};
+}
+
+QList<QJsonObject> Waves::messages(const WavePieces &pieces) {
+    QList<QJsonObject> messages;
+    for (const auto &piece : pieces) {
+        QJsonObject message = toJson({piece});
+        message.insert("type", "waveform");
+        if (Protocol::encode(message).size() < Protocol::LongestMessage)
+            messages << message;
+    }
+    return messages;
 }
 
 WavePieces Waves::fromJson(const QJsonObject &object) {

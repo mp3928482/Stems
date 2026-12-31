@@ -86,10 +86,10 @@ view follows the playhead, and the play bar frames the part on screen.
 Splitting runs in the background. While one song splits, open another (or
 pick one from Recent) and play it: the split carries on behind it, at a lower
 priority so playback doesn't stutter, and a small progress pill in the header
-shows how far along it is; click it to watch. When it's done, Stems says so and offers to open
-it; the new stems are on the Recent list too. Songs and links you ask to
-split meanwhile wait their turn and split one after another. `Esc` (or the ✕
-on the pill) stops the split and everything waiting behind it.
+shows how far along it is; click it to watch. When it's done, Stems says so
+and offers to open it; the new stems are on the Recent list too. Songs and
+links you ask to split meanwhile wait their turn and split one after another.
+`Esc` (or the ✕ on the pill) stops the split and everything waiting behind it.
 
 You can watch the song come apart. A line moves across its waveform as the
 split goes on, and the stems fill in below it, drawn from their real sound as
@@ -150,28 +150,6 @@ This fast-forwards the checkout, then runs `bin/install` again so the launcher
 gets the new package. It stops when tracked files have local changes.
 Arguments are passed through to `makepkg`, so `bin/update --noconfirm` works.
 Pacman still asks for your password when it replaces the package.
-
-### Updates
-
-When its window opens, Stems checks for a newer release: a tag like `v0.7.0` in
-this repository. If there is one it says what's new, with **Update**, **Later**
-and **Skip this version**. Settings has a **Check now** button and can turn the
-check at the start off. Offline, it says nothing.
-
-**Update** opens a terminal that builds and installs the release with `makepkg`,
-which is where pacman asks for your password. It works in a clone of its own in
-`~/.local/share/stems/update`, never in your checkout, and keeps its log there
-in `update.log`. If the build fails, the version you have stays as it was. When
-it's done, Stems offers to restart with the same song open.
-
-```sh
-stems update --check   # is there a newer release?
-stems update           # install it
-```
-
-To split on another computer, both need versions of Stems that work together.
-When the other one's is too old, Stems offers to open a terminal that updates it
-over ssh.
 
 Splitting needs Demucs, or one of the better models below for the stems it
 makes. If nothing can do the split, Stems says so and offers to install Demucs
@@ -261,6 +239,28 @@ new port. The other computer never gets to see the song's name.
 Links need yt-dlp, which the package installs. YouTube changes often enough
 that an old yt-dlp stops working; if downloads start failing, update it with
 your system (`omarchy-update`).
+
+### Updates
+
+When its window opens, Stems checks for a newer release: a tag like `v0.7.0` in
+this repository. If there is one it says what's new, with **Update**, **Later**
+and **Skip this version**. Settings has a **Check now** button and can turn the
+check at the start off. Offline, it says nothing.
+
+**Update** opens a terminal that builds and installs the release with `makepkg`,
+which is where pacman asks for your password. It works in a clone of its own in
+`~/.local/share/stems/update`, never in your checkout, and keeps its log there
+in `update.log`. If the build fails, the version you have stays as it was. When
+it's done, Stems offers to restart with the same song open.
+
+```sh
+stems update --check   # is there a newer release?
+stems update           # install it
+```
+
+To split on another computer, both need versions of Stems that work together.
+When the other one's is too old, Stems offers to open a terminal that updates it
+over ssh.
 
 ## Keys
 

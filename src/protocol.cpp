@@ -4,7 +4,6 @@
 #include <QMetaEnum>
 
 namespace {
-constexpr qsizetype LongestMessage = 256 * 1024;
 // Far more than any song or stem.
 constexpr qint64 MostBytes = qint64(4) << 30;
 

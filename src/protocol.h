@@ -22,6 +22,9 @@ inline const QByteArray HelloMark = QByteArrayLiteral("stems-worker ");
 constexpr int PingInterval = 5000;
 constexpr int LostAfter = 30000;
 
+// A longer one means that something is wrong, and ends the conversation.
+constexpr qsizetype LongestMessage = 256 * 1024;
+
 QByteArray encode(const QJsonObject &message);
 
 QString stageName(SplitRun::Stage stage);

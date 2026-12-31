@@ -32,6 +32,10 @@ namespace Waves {
 // {"from": 40, "whole": false, "stems": {"vocals": [peaks, loudness], ...}},
 // both in base64. The script that runs Stem Fission writes this too.
 QJsonObject toJson(const WavePieces &pieces);
+// The same as "waveform" messages for the other computer, one for each stem:
+// together, those of a long concert would be more than a message can be. One
+// that's still too long is left out, as it's only something to look at.
+QList<QJsonObject> messages(const WavePieces &pieces);
 // Only what makes sense: known stems, and no longer than a song could be.
 WavePieces fromJson(const QJsonObject &object);
 // The whole waveform of each of these stem files.
