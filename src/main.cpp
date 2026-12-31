@@ -7,17 +7,23 @@
 #include <QQmlContext>
 #include <QQuickStyle>
 #include <QUrl>
+#include <QDir>
 #include <QFileInfo>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QWindow>
 
 #include "backend.h"
 #include "cli.h"
 #include "downloader.h"
+#include "fakerun.h"
 #include "portalfilepicker.h"
 #include "separator.h"
 #include "singleinstance.h"
 #include "theme.h"
 #include "translator.h"
+#include "waveitem.h"
 
 int main(int argc, char *argv[]) {
     QStringList arguments;
@@ -66,17 +72,33 @@ int main(int argc, char *argv[]) {
 
     // With Stems already open, the song goes to that window instead.
     SingleInstance instance;
-    if (instance.forward(target))
-        return 0;
-    instance.listen();
+    // For working on how a split looks: STEMS_FAKE_SPLIT=1 only pretends to
+    // split, in half a minute, and STEMS_FAKE_SPLIT=legion as if a computer
+    // of that name did it. Settings and stems go in a folder that's thrown
+    // away, so nothing it makes is taken for the real thing.
+    const QString fake = qEnvironmentVariable("STEMS_FAKE_SPLIT");
+    std::unique_ptr<QTemporaryDir> pretend;
+    if (!fake.isEmpty()) {
+        const QString cache = QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation) + "/stems";
+        QDir().mkpath(cache);
+        pretend = std::make_unique<QTemporaryDir>(cache + "/fake-XXXXXX");
+        QSettings::setPath(QSettings::NativeFormat, QSettings::UserScope, pretend->filePath("settings"));
+    } else {
+        if (instance.forward(target))
+            return 0;
+        instance.listen();
+    }
 
     QQuickStyle::setStyle("Material");
 
     Theme theme;
     PortalFilePicker picker;
-    Separator separator;
+    Separator separator(pretend ? pretend->filePath("stems") : QString());
+    if (pretend)
+        separator.setFake(new FakeRun(fake != "1", 30, &separator), fake != "1" ? fake : QString());
     Backend backend(&picker, &separator);
 
+    registerWaveItems();
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);

@@ -21,6 +21,12 @@ ApplicationWindow {
     readonly property color line: "#26262b"
     readonly property color dim: "#8a8a93"
     property bool helpVisible: false
+    // Watching a split while a song is open.
+    property bool splitOpen: false
+    Connections {
+        target: backend.split
+        function onJobChanged() { if (!backend.split.running) win.splitOpen = false }
+    }
 
     // The stretch of the song the waveforms and the sections show: the
     // whole song, unless zoomed in to viewLength seconds from viewStart.
@@ -204,6 +210,7 @@ ApplicationWindow {
         onActivated: stalledDialog.visible ? backend.dropStalled()
                      : askDialog.visible ? askDialog.reject()
                      : settingsDialog.visible ? settingsDialog.close() : linkDialog.visible ? linkDialog.close() : win.helpVisible ? win.helpVisible = false
+                     : win.splitOpen && splitPicture.over ? win.splitOpen = false
                      : backend.error.length > 0 ? backend.dismissError() : backend.cancel() }
     Shortcut { sequence: "Space"; context: Qt.ApplicationShortcut; onActivated: mixer.loaded ? mixer.togglePlay() : backend.open() }
     Shortcut { sequences: ["O", StandardKey.Open]; context: Qt.ApplicationShortcut; onActivated: backend.open() }
@@ -348,8 +355,33 @@ ApplicationWindow {
                             anchors.leftMargin: 10
                             anchors.rightMargin: 4
                             spacing: 8
+                            // The full view in small: a strand for each stem.
+                            Item {
+                                Layout.preferredWidth: 40
+                                Layout.preferredHeight: 20
+                                visible: backend.split.running
+                                Repeater {
+                                    model: backend.split.stems
+                                    delegate: Rectangle {
+                                        required property int index
+                                        required property string modelData
+                                        y: (index + 0.5) * 20 / backend.split.stems.length - 1
+                                        width: 40
+                                        height: 2
+                                        radius: 1
+                                        color: "#34343b"
+                                        Rectangle {
+                                            width: Math.max(2, parent.width * backend.split.overall)
+                                            height: 2
+                                            radius: 1
+                                            color: win.stemColor(parent.modelData)
+                                        }
+                                    }
+                                }
+                            }
                             ProgressBar {
                                 Layout.preferredWidth: 40
+                                visible: !backend.split.running
                                 indeterminate: backend.progress < 0
                                 value: Math.max(0, backend.progress)
                             }
@@ -369,12 +401,14 @@ ApplicationWindow {
                                 onClicked: backend.cancel()
                             }
                         }
-                        HoverHandler { id: jobHover }
+                        HoverHandler { id: jobHover; cursorShape: backend.split.running ? Qt.PointingHandCursor : Qt.ArrowCursor }
+                        TapHandler { enabled: backend.split.running; onTapped: win.splitOpen = !win.splitOpen }
                         ToolTip.visible: jobHover.hovered
                         ToolTip.delay: 400
                         ToolTip.text: (backend.status + (backend.progress >= 0 ? " " + Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0) + "%" : ""))
                                       + "\n" + (backend.queued > 0 ? qsTr("%n more waiting. Esc stops them all.", "", backend.queued)
                                                                     : qsTr("Keeps going while you play. Esc stops it."))
+                                      + (backend.split.running ? "\n" + qsTr("Click to watch it.") : "")
                     }
 
                     ToolSeparator {}
@@ -631,12 +665,12 @@ ApplicationWindow {
                     }
                 }
 
-                // Splitting, installing, or decoding.
+                // Installing, or decoding a song that was split before.
                 ColumnLayout {
                     anchors.centerIn: parent
                     width: Math.min(parent.width - 64, 520)
                     spacing: 14
-                    visible: (backend.busy && !mixer.loaded) || mixer.loading
+                    visible: !splitPicture.visible && ((backend.busy && !mixer.loaded) || mixer.loading)
 
                     Label {
                         Layout.fillWidth: true
@@ -649,47 +683,6 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         indeterminate: mixer.loading || backend.progress < 0
                         value: Math.max(0, backend.progress)
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        color: win.dim
-                        visible: backend.downloading
-                        wrapMode: Text.WordWrap
-                        text: backend.progress >= 0
-                              ? qsTr("%1% downloaded. The song is split next.")
-                                    .arg(Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0))
-                              : qsTr("Getting the audio with yt-dlp.")
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        color: win.dim
-                        visible: backend.splitting
-                        wrapMode: Text.WordWrap
-                        text: backend.splittingAway
-                              ? (backend.progress >= 0 ? Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0) + "%" : "")
-                              : backend.progress >= 0
-                              ? (backend.splittingWithStemFission
-                                 ? qsTr("%1% — Stem Fission is quick on an NVIDIA graphics card, and very slow without one.")
-                                 : backend.splittingWithRoformer
-                                 ? qsTr("%1% — BS-RoFormer SW takes about three times as long as the song.")
-                                 : qsTr("%1% — splitting takes about as long as the song on this computer."))
-                                    .arg(Math.round(backend.progress * 100).toLocaleString(Qt.locale(), "f", 0))
-                              : backend.splittingWithStemFission
-                                ? qsTr("The first Stem Fission split downloads its model: 1.8 GB for v1-Small, 4.1 GB for v1-Large.")
-                              : backend.splittingWithRoformer
-                                ? qsTr("The first BS-RoFormer SW split downloads its model, about 700 MB.")
-                                : qsTr("The first split downloads the model, about 80 MB.")
-                    }
-                    Label {
-                        Layout.fillWidth: true
-                        horizontalAlignment: Text.AlignHCenter
-                        color: win.dim
-                        visible: backend.busy && !mixer.loading
-                        wrapMode: Text.WordWrap
-                        text: backend.queued > 0 ? qsTr("%n more waiting to split after this one.", "", backend.queued)
-                                                 : qsTr("Open or Recent plays another song while this one splits.")
                     }
                     Button {
                         Layout.alignment: Qt.AlignHCenter
@@ -807,10 +800,23 @@ ApplicationWindow {
                         color: theme.accent
                     }
                 }
+
+                // A split, unless a song is open: then the pill in the
+                // header brings it up.
+                SplitPicture {
+                    id: splitPicture
+                    objectName: "splitPicture"
+                    anchors.fill: parent
+                    visible: backend.split.running && (!mixer.loaded || win.splitOpen || backend.split.stage === "opening")
+                    over: mixer.loaded && backend.split.stage !== "opening"
+                    reserve: transportBar.visible ? 0 : transportBar.Layout.preferredHeight
+                    onClosed: win.splitOpen = false
+                }
             }
 
             // Transport.
             Rectangle {
+                id: transportBar
                 Layout.fillWidth: true
                 Layout.preferredHeight: 64
                 color: win.panel
@@ -1605,6 +1611,30 @@ ApplicationWindow {
                             onClicked: mixer.countInBeats = modelData
                         }
                     }
+                }
+
+                Label {
+                    Layout.topMargin: 12
+                    text: qsTr("Motion")
+                    font.weight: Font.DemiBold
+                }
+                Row {
+                    spacing: 6
+                    Repeater {
+                        model: [false, true]
+                        delegate: ChipButton {
+                            required property bool modelData
+                            active: backend.reducedMotion === modelData
+                            text: modelData ? qsTr("Reduced") : qsTr("Full")
+                            onClicked: backend.reducedMotion = modelData
+                        }
+                    }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Label.Wrap
+                    color: win.dim
+                    text: qsTr("Reduced shows a split without anything flowing, sliding or fading.")
                 }
 
                 Label {

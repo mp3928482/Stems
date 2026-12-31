@@ -8,6 +8,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QStandardPaths>
+#include <cmath>
 #include <csignal>
 #include <fcntl.h>
 #include <sys/file.h>
@@ -183,6 +184,7 @@ private slots:
         QSignalSpy finished(&separator, &Separator::finished);
         QSignalSpy progress(&separator, &Separator::progress);
         QSignalSpy failed(&separator, &Separator::failed);
+        QSignalSpy waves(&separator, &Separator::waveform);
         separator.start(dir.filePath("Tune.mp3"), false);
         QVERIFY(separator.running() && separator.away());
         QTRY_VERIFY2_WITH_TIMEOUT(!finished.isEmpty() || !failed.isEmpty(), "nothing", 10000);
@@ -212,6 +214,18 @@ private slots:
         QCOMPARE(firstFrame(six + "/guitar.wav"), (std::pair<int, int>(3000, -500)));
         QCOMPARE(everythingIn(dir.filePath("Stems")), QStringList({"Tune", "Tune (6 stems)"}));
         QCOMPARE(read(dir.filePath("Tune.mp3")), QByteArray("the song"));
+
+        // The stems were drawn from their real sound while they were away.
+        QStringList drawn;
+        for (const auto &call : waves)
+            for (const auto &piece : call.first().value<WavePieces>()) {
+                drawn << piece.stem;
+                QCOMPARE(piece.wave.peaks.size(), 1);
+                if (piece.stem == "guitar")
+                    QCOMPARE(int(uchar(piece.wave.peaks[0])), qRound(255 * std::sqrt(3000 / 32768.0)));
+            }
+        for (const auto *name : {"vocals", "drums", "bass", "guitar", "piano", "other"})
+            QVERIFY2(drawn.contains(name), name);
 
         // Nothing stays there, in its cache or its own Stems.
         QTRY_VERIFY_WITH_TIMEOUT(other.idle(), 5000);

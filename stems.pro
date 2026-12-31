@@ -22,6 +22,11 @@ HEADERS += \
     src/protocol.h \
     src/worker.h \
     src/wav.h \
+    src/waveform.h \
+    src/waveitem.h \
+    src/splitprogress.h \
+    src/fakerun.h \
+    src/background.h \
     src/remotecheck.h \
     src/wakeonlan.h \
     src/structure.h \
@@ -48,6 +53,10 @@ SOURCES += \
     src/protocol.cpp \
     src/worker.cpp \
     src/wav.cpp \
+    src/waveform.cpp \
+    src/waveitem.cpp \
+    src/splitprogress.cpp \
+    src/fakerun.cpp \
     src/remotecheck.cpp \
     src/wakeonlan.cpp \
     src/structure.cpp \

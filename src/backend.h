@@ -11,6 +11,7 @@
 #include "mixer.h"
 #include "remotecheck.h"
 #include "separator.h"
+#include "splitprogress.h"
 
 // The app's one job: take a song (a file, or a link to download it from),
 // have it split into stems, and hand the stems to the mixer. Owns the
@@ -42,7 +43,6 @@ class Backend : public QObject {
     // Which model the split running now is using at the moment.
     Q_PROPERTY(bool splittingWithRoformer READ splittingWithRoformer NOTIFY busyChanged)
     Q_PROPERTY(bool splittingWithStemFission READ splittingWithStemFission NOTIFY busyChanged)
-    Q_PROPERTY(bool splittingAway READ splittingAway NOTIFY busyChanged)
     Q_PROPERTY(double progress READ progress NOTIFY progressChanged)
     Q_PROPERTY(QString status READ status NOTIFY progressChanged)
     Q_PROPERTY(QString song READ song NOTIFY busyChanged)
@@ -98,6 +98,10 @@ class Backend : public QObject {
     Q_PROPERTY(bool guitarsDivided READ guitarsDivided NOTIFY guitarsChanged)
     Q_PROPERTY(bool dividingGuitars READ dividingGuitars NOTIFY guitarsChanged)
     Q_PROPERTY(QObject *mixer READ mixerObject CONSTANT)
+    // What's happening to the song that's splitting.
+    Q_PROPERTY(SplitProgress *split READ split CONSTANT)
+    // Things change without moving about.
+    Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY reducedMotionChanged)
 
 public:
     enum Ask { AskNone, AskOpen, AskOtherCount };
@@ -123,8 +127,6 @@ public:
     bool downloading() const { return m_downloader->running(); }
     bool busy() const { return installing() || splitting() || downloading(); }
     bool splittingWithRoformer() const { return splitting() && m_separator->stepModel() == Separator::roformerModel(); }
-    // On the other computer, so what's said about this one doesn't apply.
-    bool splittingAway() const { return m_separator->away(); }
     bool splittingWithStemFission() const { return splitting() && Separator::isStemFission(m_separator->stepModel()); }
     QString remoteHost() const { return m_remoteHost; }
     void setRemoteHost(const QString &host);
@@ -166,6 +168,9 @@ public:
     bool dividingGuitars() const { return m_dividing; }
     Mixer *mixer() { return &m_mixer; }
     QObject *mixerObject() { return &m_mixer; }
+    SplitProgress *split() { return &m_split; }
+    bool reducedMotion() const { return m_reducedMotion; }
+    void setReducedMotion(bool reduced);
 
     Q_INVOKABLE void open();
     Q_INVOKABLE void openUrl(const QUrl &url);
@@ -259,6 +264,7 @@ signals:
     void remoteChanged();
     void remoteStepsChanged();
     void stalledChanged();
+    void reducedMotionChanged();
 
 private:
     void setError(const QString &message);
@@ -294,6 +300,8 @@ private:
     Downloader *m_downloader;
     Downloader m_ownDownloader;
     Mixer m_mixer;
+    SplitProgress m_split;
+    bool m_reducedMotion = false;
     QProcess m_installer;
     QString m_installLog;
     // What the installer is installing: "Demucs", "Stem Fission" or "RoFormer".

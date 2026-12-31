@@ -1,5 +1,7 @@
 #include "separator.h"
 
+#include "fakerun.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -36,6 +38,7 @@ Separator::Separator(const QString &stemsRoot, const QString &demucs, QObject *p
     qRegisterMetaType<SplitProblem>();
     qRegisterMetaType<SplitRun::Job>();
     qRegisterMetaType<SplitRun::Stage>();
+    qRegisterMetaType<WavePieces>();
     follow(&m_local);
 }
 
@@ -54,14 +57,22 @@ Separator::~Separator() {
 void Separator::follow(SplitRun *run) {
     connect(run, &SplitRun::chosen, this, [this](const Models &models, const QString &model) {
         m_model = model;
-        if (!m_away || m_host != m_awayHost || models == m_remoteModels)
+        emit planned(model);
+        if (m_fake || !m_away || m_host != m_awayHost || models == m_remoteModels)
             return;
         m_remoteModels = models;
         emit modelsChanged();
     });
     connect(run, &SplitRun::stage, this, &Separator::handleStage);
+    connect(run, &SplitRun::waveform, this, &Separator::waveform);
     connect(run, &SplitRun::finished, this, &Separator::handleFinished);
     connect(run, &SplitRun::failed, this, &Separator::fail);
+}
+
+void Separator::setFake(FakeRun *run, const QString &host) {
+    m_fake = run;
+    m_fakeHost = host;
+    follow(run);
 }
 
 void Separator::setRemote(const QString &host, const Models &models) {
@@ -286,8 +297,12 @@ void Separator::start(const QString &input, bool sixStems, bool replace, bool he
     }
     m_away = !m_host.isEmpty() && !here;
     m_awayHost = m_host;
+    if (m_fake) {
+        m_awayHost = m_fakeHost;
+        m_away = !m_awayHost.isEmpty();
+    }
     m_waking = m_patience > 0;
-    if (!m_away && !canSplitHere(sixStems))
+    if (!m_away && !m_fake && !canSplitHere(sixStems))
         return failLater(tr("Demucs, the stem separation engine, isn't installed."));
     if (!QDir().mkpath(m_root))
         return failLater(tr("Could not create %1.").arg(m_root));
@@ -308,6 +323,10 @@ void Separator::start(const QString &input, bool sixStems, bool replace, bool he
     m_problem = {};
     m_running = true;
     const SplitRun::Job job{QFileInfo(input).absoluteFilePath(), sixStems, m_work->path(), m_choice};
+    if (m_fake) {
+        m_fake->start(job);
+        return;
+    }
     if (!m_away) {
         m_local.setPrograms(m_programs);
         m_local.start(job);
@@ -329,7 +348,9 @@ void Separator::start(const QString &input, bool sixStems, bool replace, bool he
 void Separator::cancel() {
     if (!running())
         return;
-    if (m_away)
+    if (m_fake)
+        m_fake->cancel();
+    else if (m_away)
         QMetaObject::invokeMethod(m_remote, &RemoteRun::cancel);
     else
         m_local.cancel();
@@ -354,6 +375,7 @@ void Separator::handleStage(SplitRun::Stage stage, const QString &model, double 
         if (!first)
             emit stepChanged();
     }
+    emit this->stage(stage, model, fraction);
     switch (stage) {
     case SplitRun::Connecting:
         emit progress(-1, m_waking ? tr("Waiting for %1 to wake up…").arg(m_awayHost) : tr("Connecting to %1…").arg(m_awayHost));

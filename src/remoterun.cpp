@@ -73,6 +73,8 @@ void RemoteRun::handleMessage(const QJsonObject &message) {
             return;
         m_sending = false;
         emit stage(at, message.value("model").toString().left(100), qBound(-1.0, message.value("fraction").toDouble(-1), 1.0));
+    } else if (type == "waveform") {
+        emit waveform(Waves::fromJson(message));
     } else if (type == "returning") {
         m_coming = qint64(message.value("total").toDouble());
         if (!QDir().mkpath(stemsFolder()))

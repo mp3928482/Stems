@@ -10,6 +10,7 @@
 
 class QTemporaryDir;
 class RemoteRun;
+class FakeRun;
 
 // Splits one song into stems, here or on another computer, by running Demucs, or a better model when it's
 // installed and chosen: Stem Fission for 4 stems, BS-RoFormer SW (through
@@ -41,10 +42,13 @@ public:
     void setRemote(const QString &host, const Models &models = {true, true, true});
     // Keeps trying to reach it for this many milliseconds, for the next split.
     void setRemotePatience(int milliseconds) { m_patience = milliseconds; }
+    // Only pretends to split, for working on how that looks.
+    // host is what the other computer is called, or empty for this one.
+    void setFake(FakeRun *run, const QString &host);
     // Whether this computer itself can do that split.
     bool canSplitHere(bool sixStems) const { return !m_choice.model(sixStems, m_programs.models()).isEmpty(); }
     // What the computer that splits can split with.
-    Models models() const { return m_host.isEmpty() ? m_programs.models() : m_remoteModels; }
+    Models models() const { return m_fake ? Models{false, true, true} : m_host.isEmpty() ? m_programs.models() : m_remoteModels; }
 
     // Whether 6-stem splits use BS-RoFormer SW when it's installed (the
     // default) or stay with Demucs.
@@ -82,6 +86,8 @@ public:
     // isn't needed when a better model does the work.
     bool canSplit(bool sixStems) const { return !m_choice.model(sixStems, models()).isEmpty(); }
     bool running() const { return m_running; }
+    // The computer the next split runs on, or empty for this one.
+    QString splitsOn(bool here = false) const { return m_fake ? m_fakeHost : here ? QString() : m_host; }
     // Whether the running split is on another computer.
     bool away() const { return m_running && m_away; }
     // What went wrong with the last split; failed() has it in words.
@@ -154,6 +160,11 @@ public:
 
 signals:
     void progress(double fraction, const QString &status);
+    // The same in detail: what the split is doing, and how far that is.
+    void stage(SplitRun::Stage stage, const QString &model, double fraction);
+    // The model this split uses, once the computer doing it has settled that.
+    void planned(const QString &model);
+    void waveform(const WavePieces &pieces);
     // The split has moved on to its next step.
     void stepChanged();
     // The other computer said what it has, and it's not what was known.
@@ -182,6 +193,8 @@ private:
     // Made when first needed, in a thread of its own.
     RemoteRun *m_remote = nullptr;
     QThread m_remoteThread;
+    FakeRun *m_fake = nullptr;
+    QString m_fakeHost;
     // The split that's running.
     bool m_running = false;
     bool m_away = false;

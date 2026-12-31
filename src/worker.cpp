@@ -13,6 +13,7 @@
 #include <sys/file.h>
 #include <unistd.h>
 
+#include "background.h"
 #include "separator.h"
 #include "wav.h"
 
@@ -79,6 +80,9 @@ Worker::Worker(QObject *parent) : QObject(parent) {
 
     connect(&m_run, &SplitRun::stage, this, [this](SplitRun::Stage stage, const QString &model, double fraction) {
         send({{"type", "stage"}, {"stage", Protocol::stageName(stage)}, {"model", model}, {"fraction", fraction}});
+    });
+    connect(&m_run, &SplitRun::waveform, this, [this](const WavePieces &pieces) {
+        sendWaves(pieces);
     });
     connect(&m_run, &SplitRun::finished, this, [this](const QString &folder) {
         m_splitting = false;
@@ -257,7 +261,14 @@ void Worker::packStems(const QString &folder) {
         // worth a lot over Wi-Fi. Only for 16 bits, where nothing is rounded.
         m_stems << Stem{name, file, wav.frames, wav.integers && wav.bits == 16};
     }
-    ++m_packing;
+    // A picture of them, to look at while they're on their way.
+    inBackground(this, [files = Separator::stemFiles(folder)] { return Waves::ofStems(files); }, [this](const WavePieces &pieces) {
+        if (!m_ending && !pieces.isEmpty())
+            sendWaves(pieces);
+        if (--m_packing == 0)
+            sendStems();
+    });
+    m_packing += 2;
     for (int i = 0; i < m_stems.size(); ++i) {
         if (!m_stems[i].packed)
             continue;
@@ -277,6 +288,12 @@ void Worker::packStems(const QString &folder) {
     }
     if (--m_packing == 0)
         sendStems();
+}
+
+void Worker::sendWaves(const WavePieces &pieces) {
+    QJsonObject message = Waves::toJson(pieces);
+    message.insert("type", "waveform");
+    send(message);
 }
 
 void Worker::sendStems() {

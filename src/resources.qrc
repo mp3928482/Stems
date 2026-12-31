@@ -1,6 +1,7 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
+        <file alias="SplitPicture.qml">SplitPicture.qml</file>
         <file alias="TrackRow.qml">TrackRow.qml</file>
         <file alias="ChipButton.qml">ChipButton.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>

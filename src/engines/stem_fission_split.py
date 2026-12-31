@@ -7,6 +7,8 @@ Fission's own command says nothing while it works; this prints a progress bar
 in the form Demucs does, and writes the same 16-bit 44.1 kHz WAVs.
 """
 
+import base64
+import json
 import math
 import subprocess
 import sys
@@ -22,6 +24,8 @@ from stem_fission import StemSeparator
 from stem_fission.pipeline import CHUNK_LENGTH
 from stem_fission.separator import SAMPLE_RATE
 
+# How finely Stems draws a waveform; see waveform.h.
+SLICE = SAMPLE_RATE // 10
 LOUDEST = 32766 / 32768
 
 
@@ -65,6 +69,49 @@ def watch(separator, samples):
     return total
 
 
+def level(values):
+    """0 to 1 as bytes, on the scale Stems draws waveforms with."""
+    levels = (values.clamp(0, 1).sqrt() * 255).round().to(torch.uint8).cpu()
+    return [base64.b64encode(bytes(row)).decode() for row in levels.tolist()]
+
+
+def draw(separator, samples):
+    """Shows what the stems look like as each chunk comes off the card."""
+    hop = CHUNK_LENGTH // separator.overlap
+    margin = CHUNK_LENGTH - hop
+    padding = margin if samples > 2 * margin else 0
+    names = [stem for stems in separator.separators for stem in stems]
+    separate = separator._separate_chunk
+    done = 0
+
+    def separate_and_draw(chunk):
+        nonlocal done
+        estimates = separate(chunk)
+        start = done * hop - padding
+        done += 1
+        try:
+            # The middle of a chunk is what it's best at; the ends overlap
+            # the chunks beside it.
+            first = 0 if start <= 0 else start + margin // 2
+            last = min(samples, start + margin // 2 + hop)
+            if start + CHUNK_LENGTH >= samples + padding:
+                last = min(samples, start + estimates.shape[-1])
+            slices = max(0, last - first) // SLICE
+            if slices > 0:
+                part = estimates[..., first - start:first - start + slices * SLICE].float()
+                part = part.unflatten(-1, (slices, SLICE))
+                peaks = level(part.abs().amax((1, 3)))
+                loudness = level(part.square().mean((1, 3)).sqrt())
+                print("\nstems-waveform " + json.dumps(
+                    {"from": first // SLICE, "stems": dict(zip(names, zip(peaks, loudness)))}), flush=True)
+        except Exception:
+            # Only a picture: the split goes on without it.
+            separator._separate_chunk = separate
+        return estimates
+
+    separator._separate_chunk = separate_and_draw
+
+
 def save(path, waveform):
     samples = (waveform.T.contiguous() * 32768).round().clamp(-32768, 32767).to(torch.int16)
     data = bytearray(2 * samples.numel())
@@ -83,6 +130,7 @@ def main():
     separator = StemSeparator.from_pretrained(model, quality="medium")
     print(f"Separating track {song} on {separator.device.type}", flush=True)
     total = watch(separator, waveform.shape[1])
+    draw(separator, waveform.shape[1])
     stems = separator.separate(waveform, SAMPLE_RATE)
     show(total, total)
     print(flush=True)

@@ -14,7 +14,13 @@
 #include <cmath>
 #include <unistd.h>
 
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+
 #include "helpers.h"
+#include "fakerun.h"
+#include "waveitem.h"
 #include "suites.h"
 #include "backend.h"
 #include "downloader.h"
@@ -921,6 +927,154 @@ mkdir -p "$out/$model" && for s in vocals drums bass other; do echo $s > "$out/$
         QCOMPARE(backend.queued(), 0);
         QVERIFY2(errors.contains("Demucs"), qPrintable(errors));
         QTRY_VERIFY(!backend.busy());
+    }
+
+    void waveformsAreCheckedBeforeTheyAreDrawn()
+    {
+        const WavePieces pieces{{"vocals", 40, false, {"ab", "cd"}}, {"bass", 40, false, {"ef", "gh"}}};
+        const WavePieces back = Waves::fromJson(Waves::toJson(pieces));
+        QCOMPARE(back.size(), 2);
+        QCOMPARE(back[1].stem, QString("vocals"));
+        QCOMPARE(back[1].from, 40);
+        QCOMPARE(back[1].wave.loudness, QByteArray("cd"));
+        QVERIFY(Waves::fromJson(Waves::toJson({{"../../evil", 0, true, {"ab", "cd"}}})).isEmpty());
+        QVERIFY(Waves::fromJson(Waves::toJson({{"vocals", -5, true, {"ab", "cd"}}})).isEmpty());
+        QVERIFY(Waves::fromJson(Waves::toJson({{"vocals", 2000000000, true, {"ab", "cd"}}})).isEmpty());
+        QVERIFY(Waves::fromJson(Waves::toJson({{"vocals", 0, true, {"ab", "c"}}})).isEmpty());
+        QVERIFY(Waves::fromJson({}).isEmpty());
+
+        // Any audio is drawn a tenth of a second at a time.
+        QTemporaryDir dir;
+        writeLevel(dir.filePath("a.wav"), 8192, 0);
+        const Waveform wave = Waveform::read(dir.filePath("a.wav"));
+        QCOMPARE(wave.peaks.size(), 1);
+        QCOMPARE(int(uchar(wave.peaks[0])), 128);
+        QVERIFY(Waveform::read(dir.filePath("none.wav")).isEmpty());
+    }
+
+    void separatorPassesOnWaveformsAsTheyCome()
+    {
+        // Printed between progress bars, in pieces, with rubbish around them.
+        QTemporaryDir dir;
+        write(dir.filePath("Tune.mp3"), "x");
+        script(dir, "python", R"(
+echo "Separating track $2 on cuda"
+printf ' 10%%|#  | 1/4\r'
+printf '\nstems-wave'; sleep 0.1; printf 'form {"from": 0, "stems": {"vocals": ["/w==", '
+sleep 0.1; printf '"gA=="]}}\n 50%%|#####| 2/4\r\nstems-waveform {broken\nstems-waveform {"from":0,"stems":{"kazoo":["/w==","gA=="]}}\n'
+sleep 0.1
+mkdir -p "$4" && for s in vocals drums bass other; do echo $s > "$4/$s.wav"; done
+)");
+        Separator separator(dir.filePath("Stems"), "/bin/false", nullptr, {}, script(dir, "stem-fission", "exit 1\n"));
+        QSignalSpy waves(&separator, &Separator::waveform);
+        QSignalSpy finished(&separator, &Separator::finished);
+        QSignalSpy progress(&separator, &Separator::progress);
+        separator.start(dir.filePath("Tune.mp3"), false);
+        QVERIFY(finished.wait(5000));
+        QCOMPARE(waves.size(), 1);
+        const auto piece = waves.first().first().value<WavePieces>().value(0);
+        QCOMPARE(piece.stem, QString("vocals"));
+        QCOMPARE(piece.wave.peaks, QByteArray("\xff"));
+        QVERIFY(std::any_of(progress.begin(), progress.end(), [](const auto &call) { return qFuzzyCompare(call.first().toDouble(), 0.5); }));
+    }
+
+    void splitProgressTellsTheWholeStory_data()
+    {
+        QTest::addColumn<bool>("six");
+        QTest::addColumn<QString>("host");
+        QTest::addColumn<QStringList>("steps");
+        QTest::newRow("4 here") << false << "" << QStringList{"load", "split"};
+        QTest::newRow("6 here") << true << "" << QStringList{"load", "split", "split"};
+        QTest::newRow("6 there") << true << "legion" << QStringList{"send", "load", "split", "split", "return"};
+    }
+
+    // Through the real window, with the split that developers judge the look by.
+    void splitProgressTellsTheWholeStory()
+    {
+        QFETCH(bool, six);
+        QFETCH(QString, host);
+        QFETCH(QStringList, steps);
+        QSettings().clear();
+        QTemporaryDir dir;
+        QVERIFY(tone(dir.filePath("Tune.wav"), 3));
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/bin/false");
+        separator.setFake(new FakeRun(!host.isEmpty(), 2.5, &separator), host);
+        Backend backend(&picker, &separator);
+        backend.setSixStems(six);
+        Theme theme(dir.path());
+        Translator translator(dir.filePath("language"));
+        registerWaveItems();
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &all) {
+            for (const auto &one : all)
+                warnings << one.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.rootContext()->setContextProperty("mixer", backend.mixer());
+        engine.load(QUrl("qrc:/Main.qml"));
+        QCOMPARE(engine.rootObjects().size(), 1);
+        auto *view = engine.rootObjects().first()->findChild<QQuickItem *>("splitPicture");
+        QVERIFY(view && !view->isVisible());
+
+        SplitProgress *split = backend.split();
+        QStringList stages, seen;
+        double overall = 0;
+        bool backwards = false, invented = false;
+        connect(split, &SplitProgress::progressChanged, this, [&] {
+            backwards = backwards || split->overall() < overall;
+            overall = split->overall();
+        });
+        connect(split, &SplitProgress::stageChanged, this, [&] {
+            if (!split->running() || split->stage() == stages.value(stages.size() - 1))
+                return;
+            stages << split->stage();
+            // Nobody knows the guitar before BS-RoFormer SW has found it.
+            if (six && split->stage() == "splitting" && split->targets().contains("guitar"))
+                invented = invented || split->known("guitar") > 0 || split->known("vocals") != 2;
+        });
+        backend.openPath(dir.filePath("Tune.wav"));
+        backend.splitAgain();
+        QVERIFY(split->running() && view->isVisible());
+        for (const auto &step : split->steps())
+            seen << step.toMap()["key"].toString();
+        QCOMPARE(seen, steps);
+        QCOMPARE(split->host(), host);
+        QTRY_VERIFY_WITH_TIMEOUT(backend.mixer()->loaded(), 15000);
+        QCOMPARE(overall, 1.0);
+        QVERIFY(!backwards && !invented);
+        QCOMPARE(stages.contains("sending") && stages.contains("returning"), !host.isEmpty());
+        QCOMPARE(stages.last(), QString("opening"));
+        // The lanes settle into the mixer, and then it's the mixer.
+        QTRY_VERIFY(!view->isVisible());
+        QVERIFY(!split->running());
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void splitProgressCanBeCancelledAndStartedAgain()
+    {
+        QSettings().clear();
+        QTemporaryDir dir;
+        QVERIFY(tone(dir.filePath("Tune.wav"), 1));
+        FakePicker picker;
+        Separator separator(dir.filePath("Stems"), "/bin/false");
+        separator.setFake(new FakeRun(true, 2, &separator), "legion");
+        Backend backend(&picker, &separator);
+        for (int i = 0; i < 2; ++i) {
+            backend.openPath(dir.filePath("Tune.wav"));
+            backend.splitAgain();
+            QTRY_COMPARE(backend.split()->stage(), QString("splitting"));
+            backend.cancel();
+            QTRY_VERIFY(!backend.busy());
+            QVERIFY(!backend.split()->running());
+        }
+        QVERIFY(!Separator::isStemsFolder(dir.filePath("Stems/Tune")));
+        backend.setReducedMotion(true);
+        QVERIFY(QSettings().value("reducedMotion").toBool());
+        QSettings().clear();
     }
 
     void helpOverlayShowsEveryShortcut()
@@ -2025,6 +2179,11 @@ for s in vocals drums bass other; do cp '%1/guitar.wav' "$out/$s.wav"; done
     }
 
     // Three one-second tones in dir/song, made with ffmpeg.
+    static bool tone(const QString &path, int seconds)
+    {
+        return QProcess::execute("ffmpeg", {"-v", "error", "-f", "lavfi", "-i", QString("sine=frequency=700:duration=%1").arg(seconds), "-ac", "2", path}) == 0;
+    }
+
     // A stand-in for Demucs that copies the test tones in as stems: three
     // the first time, four (with "other") every time after.
     static QString toneDemucs(QTemporaryDir &dir)

@@ -3,6 +3,8 @@
 #include <QObject>
 #include <QString>
 
+#include "waveform.h"
+
 // What a computer can split with.
 struct Models {
     bool demucs = false;
@@ -90,6 +92,8 @@ signals:
     void chosen(const Models &models, const QString &model);
     // fraction is how far along this stage is, or -1 when there's no telling.
     void stage(SplitRun::Stage stage, const QString &model, double fraction);
+    // What some of the stems look like so far, when that's known.
+    void waveform(const WavePieces &pieces);
     void finished(const QString &folder);
     void failed(const SplitProblem &problem);
 };

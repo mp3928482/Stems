@@ -26,6 +26,8 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     m_remoteMac = QSettings().value("remoteMac").toString();
     m_splitRemotely = QSettings().value("splitRemotely", false).toBool();
     applyRemoteSettings(m_separator);
+    m_reducedMotion = QSettings().value("reducedMotion", false).toBool();
+    m_split.follow(m_separator);
 
     connect(m_picker, &FilePicker::openSelected, this, &Backend::openUrl);
     connect(m_picker, &FilePicker::saveSelected, this, &Backend::writeMix);
@@ -49,13 +51,16 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
         if (listening) {
             rememberRecent(folder);
             setReady(folder, song);
+            m_split.end();
         } else {
             setSource(song);
             loadFolder(folder);
+            m_split.finish(folder);
         }
         startNext();
     });
     connect(m_separator, &Separator::failed, this, [this](const QString &message) {
+        m_split.end();
         const Job job{m_splitSong, m_splitSix, m_splitReplace};
         m_song.clear();
         m_splitSong.clear();
@@ -102,18 +107,21 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
         emit busyChanged();
     });
     connect(m_downloader, &Downloader::progress, this, &Backend::setProgress);
+    connect(m_downloader, &Downloader::progress, &m_split, &SplitProgress::downloaded);
     connect(m_downloader, &Downloader::finished, this, [this](const QString &path) {
         emit busyChanged();
         // The 4 or 6 stems picked before the download, without asking again.
         if (QFileInfo(path).isFile()) {
             startSplit(QFileInfo(path).absoluteFilePath(), m_downloadSix, false);
         } else {
+            m_split.end();
             m_song.clear();
             openPath(path);
             startNext();
         }
     });
     connect(m_downloader, &Downloader::failed, this, [this](const QString &message) {
+        m_split.end();
         m_song.clear();
         emit busyChanged();
         if (!message.isEmpty())
@@ -122,6 +130,10 @@ Backend::Backend(FilePicker *picker, Separator *separator, Downloader *downloade
     });
 
     connect(&m_mixer, &Mixer::loadFailed, this, &Backend::setError);
+    connect(&m_mixer, &Mixer::loadFailed, this, [this] {
+        if (!splitting())
+            m_split.end();
+    });
     connect(&m_mixer, &Mixer::loadedChanged, this, &Backend::guitarsChanged);
     connect(&m_mixer, &Mixer::saveFailed, this, &Backend::setError);
 
@@ -471,6 +483,7 @@ bool Backend::downloadLink(const QString &link, bool six) {
     }
     m_downloadSix = six;
     m_song = QUrl(link.trimmed()).host();
+    m_split.beginDownload(six);
     m_downloader->start(link);
     emit busyChanged();
     return true;
@@ -533,8 +546,20 @@ void Backend::startSplit(const QString &path, bool six, bool replace, bool here)
     m_splitSix = six;
     m_splitReplace = replace;
     m_song = QFileInfo(path).completeBaseName();
+    m_split.begin(path, six, m_separator->splitsOn(here), m_separator->modelFor(six));
     m_separator->start(path, six, replace, here);
+    // Split already, or it couldn't even start: there's nothing to watch.
+    if (!splitting())
+        m_split.end();
     emit busyChanged();
+}
+
+void Backend::setReducedMotion(bool reduced) {
+    if (reduced == m_reducedMotion)
+        return;
+    m_reducedMotion = reduced;
+    QSettings().setValue("reducedMotion", reduced);
+    emit reducedMotionChanged();
 }
 
 void Backend::applyRemoteSettings(Separator *separator) {

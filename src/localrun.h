@@ -42,6 +42,10 @@ private:
     void runRoformer(const QString &input, const QStringList &extra = {});
     // Starts a two-model split's next step; false when it could not.
     bool nextStep();
+    // Takes the waveforms that Stem Fission's script prints out of its output.
+    QString withoutWaves(const QString &chunk);
+    // Draws finished stems, in the background.
+    void draw(const QStringList &files);
     void handleOutput();
     void handleFinished(int code, QProcess::ExitStatus status);
     void fail(SplitProblem::Kind kind, const QString &detail = {});
@@ -54,6 +58,8 @@ private:
     QProcess m_process;
     QTimer m_waiting;
     QString m_log;
+    QString m_held;  // the start of a line that may be a waveform
+    int m_draws = 0;
     int m_lock = -1;
     bool m_active = false;
     bool m_cancelled = false;

@@ -86,10 +86,16 @@ view follows the playhead, and the play bar frames the part on screen.
 Splitting runs in the background. While one song splits, open another (or
 pick one from Recent) and play it: the split carries on behind it, at a lower
 priority so playback doesn't stutter, and a small progress pill in the header
-shows how far along it is. When it's done, Stems says so and offers to open
+shows how far along it is; click it to watch. When it's done, Stems says so and offers to open
 it; the new stems are on the Recent list too. Songs and links you ask to
 split meanwhile wait their turn and split one after another. `Esc` (or the ✕
 on the pill) stops the split and everything waiting behind it.
+
+You can watch the song come apart. A line moves across its waveform as the
+split goes on, and the stems fill in below it, drawn from their real sound as
+soon as there is any. Stem Fission's stems appear while it works. The other
+models only hand theirs over at the end, so until then their lanes show a plain
+line. Settings has a **Motion** switch for less movement.
 
 Each song remembers its mix. The pitch, a tapped tempo, and every stem's
 mute, solo and volume are saved to `mix.json` in the song's stems folder as
@@ -308,6 +314,11 @@ bin/test     # Qt Test, offscreen
 C++ and Qt Quick, built with qmake6. The window follows the Omarchy theme's
 accent color and window rounding, and the language picked under Setup >
 Language (English, Danish, German, Spanish, French, and Portuguese so far).
+
+To work on how a split looks, `STEMS_FAKE_SPLIT=1 build/stems` only pretends to
+split, in half a minute, with no model. `STEMS_FAKE_SPLIT=legion` also pretends
+that a computer of that name does it. Its stems are the song through a few
+filters, and they're thrown away with its settings when you close it.
 
 ## License
 

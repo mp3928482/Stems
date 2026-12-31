@@ -14,5 +14,13 @@
   "%n more waiting to split after this one.": {
     "one": "%n more waiting to split after this one.",
     "other": "%n more waiting to split after this one."
+  },
+  "about %n minutes left": {
+    "one": "about %n minutes left",
+    "other": "about %n minutes left"
+  },
+  "about %n seconds left": {
+    "one": "about %n seconds left",
+    "other": "about %n seconds left"
   }
 }

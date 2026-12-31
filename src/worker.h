@@ -43,6 +43,7 @@ private:
     void beginJob(const QJsonObject &message);
     void check();
     void packStems(const QString &folder);
+    void sendWaves(const WavePieces &pieces);
     void sendStems();
     void keepAwake();
     void letSleep();

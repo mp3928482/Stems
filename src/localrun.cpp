@@ -3,6 +3,8 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <cerrno>
@@ -12,6 +14,7 @@
 #include <sys/prctl.h>
 #include <unistd.h>
 
+#include "background.h"
 #include "separator.h"
 
 LocalRun::LocalRun(QObject *parent) : SplitRun(parent) {
@@ -84,6 +87,7 @@ void LocalRun::start(const SplitRun::Job &job) {
         return;
     m_job = job;
     m_active = true;
+    ++m_draws;
     m_cancelled = false;
     const Models models = m_programs.models();
     m_model = job.choice.model(job.six, models);
@@ -149,6 +153,7 @@ void LocalRun::beginStep(const QString &step) {
     // and the split itself begins.
     m_marker = step == Separator::roformerModel() ? QStringLiteral("Starting separation process") : QStringLiteral("Separating track");
     m_log.clear();
+    m_held.clear();
     m_separating = false;
     m_bars = 1;
     m_barIndex = 0;
@@ -180,6 +185,7 @@ void LocalRun::runRoformer(const QString &input, const QStringList &extra) {
 bool LocalRun::nextStep() {
     const QDir first(stepFolder(Separator::stemFissionModel(false))), second(stepFolder(Separator::roformerModel()));
     if (m_step == Separator::stemFissionModel(false)) {
+        draw(Separator::stemFiles(first.path()));
         beginStep(Separator::roformerModel());
         // At its own level: audio-separator turns loud songs down unless it's
         // told not to, and then guitar and piano wouldn't fit the other stems.
@@ -197,6 +203,7 @@ bool LocalRun::nextStep() {
         ok = ok && QDir().rename(second.filePath(name), last.filePath(name));
     if (!ok)
         return false;
+    draw({last.filePath("guitar.wav"), last.filePath("piano.wav")});
     runStep("ffmpeg", {"-nostdin", "-v", "error", "-i", first.filePath("other.wav"),
                        "-i", last.filePath("guitar.wav"), "-i", last.filePath("piano.wav"), "-filter_complex",
                        "[0]aformat=fltp[o];[1]aformat=fltp[g];[2]aformat=fltp[p];"
@@ -205,8 +212,39 @@ bool LocalRun::nextStep() {
     return true;
 }
 
+QString LocalRun::withoutWaves(const QString &chunk) {
+    static const QString mark = QStringLiteral("stems-waveform ");
+    QString text = std::exchange(m_held, {}) + chunk, rest;
+    while (!text.isEmpty()) {
+        const qsizetype end = text.indexOf('\n');
+        const QString line = text.left(end < 0 ? text.size() : end);
+        if (line.startsWith(mark) || (end < 0 && mark.startsWith(line))) {
+            // The rest of this line hasn't come yet.
+            if (end < 0) {
+                m_held = line;
+                break;
+            }
+            const WavePieces pieces = Waves::fromJson(QJsonDocument::fromJson(line.mid(mark.size()).toUtf8()).object());
+            if (!pieces.isEmpty() && !m_cancelled)
+                emit waveform(pieces);
+        } else {
+            rest += text.left(end < 0 ? text.size() : end + 1);
+        }
+        text = end < 0 ? QString() : text.mid(end + 1);
+    }
+    return rest;
+}
+
+void LocalRun::draw(const QStringList &files) {
+    inBackground(this, [files] { return Waves::ofStems(files); }, [this, split = m_draws](const WavePieces &pieces) {
+        // Another split may have begun by now.
+        if (m_active && split == m_draws && !pieces.isEmpty())
+            emit waveform(pieces);
+    });
+}
+
 void LocalRun::handleOutput() {
-    QString chunk = QString::fromUtf8(m_process.readAll());
+    const QString chunk = withoutWaves(QString::fromUtf8(m_process.readAll()));
     m_log += chunk;
     if (m_log.size() > 20000)
         m_log = m_log.right(10000);
