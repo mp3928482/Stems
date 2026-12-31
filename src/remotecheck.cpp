@@ -64,6 +64,7 @@ void RemoteCheck::start(const QString &host) {
     m_running = true;
     m_passed = false;
     m_models = {};
+    m_problem = {};
     m_mac.clear();
     m_card = {};
     m_steps.clear();
@@ -100,6 +101,7 @@ void RemoteCheck::set(const QString &name, const QString &state, const QString &
 void RemoteCheck::handleClosed(const SplitProblem &problem) {
     if (!m_running)
         return;
+    m_problem = problem;
     const QString words = problem.kind == SplitProblem::NotStarted
         ? tr("ssh could not be started, so other computers can't be reached.")
         : Separator::describeRemote(problem, m_host);

@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QProcess>
 #include <QSaveFile>
 #include <QSettings>
 #include <QSocketNotifier>
@@ -24,6 +25,7 @@
 #include "mixer.h"
 #include "remotecheck.h"
 #include "separator.h"
+#include "updater.h"
 #include "worker.h"
 
 namespace {
@@ -50,6 +52,8 @@ const char *Usage = R"(Usage:
                                       Render a mix of a stems folder to a WAV file;
                                       --saved starts from the mix saved in the app,
                                       --cents shifts the pitch (-100 to 100)
+  stems update [--check] [--json]     Install the newest release (asks for your password);
+                                      --check only says whether there is one
   stems worker                        What the other computer runs for --on; not for people
   stems skill install                 Install the agent skill to ~/.claude/skills/stems
 )";
@@ -59,6 +63,7 @@ struct Options {
     bool json = false;
     bool six = false;
     bool join = false;
+    bool check = false;
     QString model;
     QString on;
     bool saved = false;
@@ -83,6 +88,7 @@ Options parse(const QStringList &arguments) {
         if (a == "--json") options.json = true;
         else if (a == "--six" || a == "--6") options.six = true;
         else if (a == "--join") options.join = true;
+        else if (a == "--check") options.check = true;
         else if (a == "--saved") options.saved = true;
         else if (a == "--model") {
             options.model = value().toLower();
@@ -410,6 +416,43 @@ int mix(const Options &options) {
     return succeed(options, {{"output", QFileInfo(output).absoluteFilePath()}}, QFileInfo(output).absoluteFilePath());
 }
 
+int update(const Options &options) {
+    Updater updater;
+    QEventLoop loop;
+    QObject::connect(&updater, &Updater::checked, &loop, &QEventLoop::quit);
+    updater.check();
+    loop.exec();
+    const QString mine = QCoreApplication::applicationVersion();
+    if (updater.state() == "offline")
+        return fail(options, QStringLiteral("%1 can't be reached").arg(Updater::repository()));
+    const bool available = updater.state() == "available";
+    const QJsonObject result{{"version", mine}, {"latest", updater.version()}, {"available", available},
+                             {"news", QJsonArray::fromStringList(updater.news())}};
+    if (!available)
+        return succeed(options, result, QStringLiteral("Stems %1 is the newest version.").arg(mine));
+    if (options.check)
+        return succeed(options, result, QStringLiteral("Stems %1 is out; this is %2.\n%3\nInstall it with: stems update")
+                                            .arg(updater.version(), mine, updater.news().join('\n')));
+    // In this terminal, which is where makepkg and sudo ask their questions.
+    // With --json, only the result goes to standard output.
+    QStringList command = Updater::command("v" + updater.version());
+    if (command.isEmpty())
+        return fail(options, QStringLiteral("could not write to %1").arg(Updater::folder()));
+    QProcess process;
+    process.setInputChannelMode(QProcess::ForwardedInputChannel);
+    process.setProcessChannelMode(QProcess::ForwardedChannels);
+    if (options.json)
+        command = QStringList{"bash", "-c", "exec \"$@\" >&2", "stems"} + command;
+    process.start(command.takeFirst(), command);
+    // Ctrl+C reaches the update by itself; this only waits for it.
+    for (const int number : {SIGINT, SIGQUIT})
+        ::signal(number, SIG_IGN);
+    process.waitForFinished(-1);
+    if (process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0)
+        return fail(options, QStringLiteral("the update didn't finish; see %1").arg(Updater::log()));
+    return succeed(options, result, {});
+}
+
 int installSkill(const Options &options) {
     const QString directory = QDir::homePath() + "/.claude/skills/stems";
     QFile source(":/skill/SKILL.md");
@@ -425,7 +468,7 @@ int installSkill(const Options &options) {
 bool Cli::isCommand(const QStringList &arguments) {
     if (arguments.size() < 2)
         return false;
-    static const QStringList commands{"check", "split", "guitars", "mix", "skill", "worker", "help", "--help", "-h", "--version"};
+    static const QStringList commands{"check", "split", "guitars", "mix", "skill", "update", "worker", "help", "--help", "-h", "--version"};
     return commands.contains(arguments[1]);
 }
 
@@ -444,6 +487,7 @@ int Cli::run(const QStringList &arguments) {
         return fail(options, options.error);
     if (command == "check") return check(options);
     if (command == "split") return split(options);
+    if (command == "update") return update(options);
     if (command == "worker") return worker();
     if (command == "guitars") return guitars(options);
     if (command == "mix") return mix(options);

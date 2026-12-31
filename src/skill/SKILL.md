@@ -27,6 +27,8 @@ stems split 'https://www.youtube.com/watch?v=…' --json  # downloads the audio 
                                         # the result also has "download": <audio file>
 stems split song.mp3 --on legion --json # split on another computer over ssh; stems come back here
                                         # (--on local overrides the app's setting)
+stems update --check --json            # is there a newer release? (stems update installs it, and
+                                        # asks for the sudo password: leave that to the person)
 stems check --on legion --json          # what splitting there needs, step by step
 stems guitars "<folder>" --json         # divide guitar.wav into guitar-left, -center, -right
                                         # by stereo position; --join undoes it

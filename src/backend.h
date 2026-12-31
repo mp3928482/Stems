@@ -12,6 +12,7 @@
 #include "remotecheck.h"
 #include "separator.h"
 #include "splitprogress.h"
+#include "updater.h"
 
 // The app's one job: take a song (a file, or a link to download it from),
 // have it split into stems, and hand the stems to the mixer. Owns the
@@ -100,6 +101,12 @@ class Backend : public QObject {
     Q_PROPERTY(QObject *mixer READ mixerObject CONSTANT)
     // What's happening to the song that's splitting.
     Q_PROPERTY(SplitProgress *split READ split CONSTANT)
+    // Newer versions of Stems.
+    Q_PROPERTY(Updater *updater READ updater CONSTANT)
+    // Whether the other computer's Stems is too old to split for this one, as
+    // Test or the split that's stalled found out.
+    Q_PROPERTY(bool remoteTooOld READ remoteTooOld NOTIFY remoteStepsChanged)
+    Q_PROPERTY(bool stalledTooOld READ stalledTooOld NOTIFY stalledChanged)
     // Things change without moving about.
     Q_PROPERTY(bool reducedMotion READ reducedMotion WRITE setReducedMotion NOTIFY reducedMotionChanged)
 
@@ -169,6 +176,9 @@ public:
     Mixer *mixer() { return &m_mixer; }
     QObject *mixerObject() { return &m_mixer; }
     SplitProgress *split() { return &m_split; }
+    Updater *updater() { return &m_updater; }
+    bool remoteTooOld() const;
+    bool stalledTooOld() const;
     bool reducedMotion() const { return m_reducedMotion; }
     void setReducedMotion(bool reduced);
 
@@ -218,6 +228,12 @@ public:
     Q_INVOKABLE void splitStalledHere();
     Q_INVOKABLE void wakeStalled();
     Q_INVOKABLE void dropStalled();
+    // Installs the newest release, unless something else is going on.
+    Q_INVOKABLE void update();
+    // Opens a terminal that does that on the other computer.
+    Q_INVOKABLE void updateRemote();
+    // Starts the Stems that was just installed, with the same song.
+    Q_INVOKABLE void restart();
     // The computer splits are set to run on, read from the settings.
     static void applyRemoteSettings(Separator *separator);
     static void saveRemoteModels(const Models &models);
@@ -265,6 +281,8 @@ signals:
     void remoteStepsChanged();
     void stalledChanged();
     void reducedMotionChanged();
+    // folder is the song to open again, if any.
+    void restartRequested(const QString &folder);
 
 private:
     void setError(const QString &message);
@@ -301,6 +319,7 @@ private:
     Downloader m_ownDownloader;
     Mixer m_mixer;
     SplitProgress m_split;
+    Updater m_updater;
     bool m_reducedMotion = false;
     QProcess m_installer;
     QString m_installLog;

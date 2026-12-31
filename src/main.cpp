@@ -9,6 +9,8 @@
 #include <QUrl>
 #include <QDir>
 #include <QFileInfo>
+#include <QProcess>
+#include <QTimer>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -121,6 +123,20 @@ int main(int argc, char *argv[]) {
         }
         backend.openOrAsk(song);
     });
+
+    QObject::connect(&backend, &Backend::restartRequested, &app, [&](const QString &folder) {
+        // The new Stems would hand the song to this window otherwise.
+        instance.close();
+        const QString installed = QStandardPaths::findExecutable("stems");
+        if (QProcess::startDetached(installed.isEmpty() ? app.applicationFilePath() : installed,
+                                    folder.isEmpty() ? QStringList{} : QStringList{"open", folder}))
+            app.quit();
+        else
+            instance.listen();
+    });
+    // After the window has had time to draw itself.
+    if (!pretend)
+        QTimer::singleShot(2000, backend.updater(), &Updater::checkQuietly);
 
     return app.exec();
 }

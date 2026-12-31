@@ -29,6 +29,7 @@ HEADERS += \
     src/background.h \
     src/remotecheck.h \
     src/wakeonlan.h \
+    src/updater.h \
     src/structure.h \
     src/tempo.h \
     src/singleinstance.h \
@@ -59,6 +60,7 @@ SOURCES += \
     src/fakerun.cpp \
     src/remotecheck.cpp \
     src/wakeonlan.cpp \
+    src/updater.cpp \
     src/structure.cpp \
     src/tempo.cpp \
     src/singleinstance.cpp \

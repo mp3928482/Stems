@@ -23,6 +23,8 @@ public:
     // Whether a split would work, once it's finished.
     bool passed() const { return m_passed; }
     Models models() const { return m_models; }
+    // What stopped it, if the other computer or its Stems did.
+    SplitProblem problem() const { return m_problem; }
     // The address that wakes the other computer, when it said.
     QString mac() const { return m_mac; }
 
@@ -40,6 +42,7 @@ private:
     QVariantList m_steps;
     QJsonObject m_card;
     Models m_models;
+    SplitProblem m_problem;
     QString m_mac;
     bool m_running = false;
     bool m_passed = false;

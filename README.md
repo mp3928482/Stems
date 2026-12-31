@@ -151,6 +151,28 @@ gets the new package. It stops when tracked files have local changes.
 Arguments are passed through to `makepkg`, so `bin/update --noconfirm` works.
 Pacman still asks for your password when it replaces the package.
 
+### Updates
+
+When its window opens, Stems checks for a newer release: a tag like `v0.7.0` in
+this repository. If there is one it says what's new, with **Update**, **Later**
+and **Skip this version**. Settings has a **Check now** button and can turn the
+check at the start off. Offline, it says nothing.
+
+**Update** opens a terminal that builds and installs the release with `makepkg`,
+which is where pacman asks for your password. It works in a clone of its own in
+`~/.local/share/stems/update`, never in your checkout, and keeps its log there
+in `update.log`. If the build fails, the version you have stays as it was. When
+it's done, Stems offers to restart with the same song open.
+
+```sh
+stems update --check   # is there a newer release?
+stems update           # install it
+```
+
+To split on another computer, both need versions of Stems that work together.
+When the other one's is too old, Stems offers to open a terminal that updates it
+over ssh.
+
 Splitting needs Demucs, or one of the better models below for the stems it
 makes. If nothing can do the split, Stems says so and offers to install Demucs
 (press **I**), which runs:

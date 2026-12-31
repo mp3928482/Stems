@@ -21,6 +21,8 @@ public:
 
     // Starts taking requests from later launches.
     bool listen();
+    // Stops taking them, so that a Stems started now opens its own window.
+    void close() { m_server.close(); }
 
 signals:
     void received(const QString &target);

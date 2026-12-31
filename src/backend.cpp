@@ -562,6 +562,35 @@ void Backend::setReducedMotion(bool reduced) {
     emit reducedMotionChanged();
 }
 
+bool Backend::remoteTooOld() const {
+    const SplitProblem problem = m_check.problem();
+    return problem.kind == SplitProblem::VersionMismatch
+        && !Updater::isNewer(problem.detail, QCoreApplication::applicationVersion());
+}
+
+bool Backend::stalledTooOld() const {
+    const SplitProblem problem = m_separator->problem();
+    return !m_stalled.target.isEmpty() && problem.kind == SplitProblem::VersionMismatch
+        && !Updater::isNewer(problem.detail, QCoreApplication::applicationVersion());
+}
+
+void Backend::update() {
+    if (busy())
+        setError(tr("Stems can be updated once it's done with what it's doing."));
+    else
+        m_updater.install();
+}
+
+void Backend::updateRemote() {
+    if (!Updater::installOn(m_remoteHost))
+        setError(tr("No terminal could be opened."));
+}
+
+void Backend::restart() {
+    if (!busy())
+        emit restartRequested(m_mixer.folder());
+}
+
 void Backend::applyRemoteSettings(Separator *separator) {
     const QSettings settings;
     const QString host = settings.value("splitRemotely", false).toBool() ? settings.value("remoteHost").toString() : QString();

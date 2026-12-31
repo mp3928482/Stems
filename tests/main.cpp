@@ -5,8 +5,8 @@
 #include "suites.h"
 #include "worker.h"
 
-// Runs one suite: "remote" for splitting on another computer, or else the
-// rest. bin/test runs them side by side, each with settings of its own.
+// Runs one suite: "remote" for splitting on another computer, "update"
+// for newer versions, or else the rest. bin/test runs them side by side, each with settings of its own.
 //
 // The remote suite also starts this same program as the Stems on its stand-in
 // for the other computer, with the arguments that ssh would bring.
@@ -31,6 +31,11 @@ int main(int argc, char *argv[]) {
     if (std::strcmp(first, "remote") == 0) {
         app.setApplicationName("stems_remote_tests");
         return runRemoteTests(argc - 1, argv + 1);
+    }
+    if (std::strcmp(first, "update") == 0) {
+        app.setApplicationName("stems_update_tests");
+        app.setApplicationVersion("0.9.0");
+        return runUpdateTests(argc - 1, argv + 1);
     }
     app.setApplicationName("stems_tests");
     return runStemsTests(argc, argv);

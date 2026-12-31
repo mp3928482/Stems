@@ -8,6 +8,7 @@
         <file alias="PanelDialog.qml">PanelDialog.qml</file>
         <file alias="skill/SKILL.md">skill/SKILL.md</file>
         <file alias="engines/stem_fission_split.py">engines/stem_fission_split.py</file>
+        <file alias="update.sh">update.sh</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="i18n/de.json">i18n/de.json</file>

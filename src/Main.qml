@@ -1142,6 +1142,87 @@ ApplicationWindow {
             }
         }
 
+        // A newer Stems, until it's installed or put off.
+        Rectangle {
+            id: updateBanner
+            objectName: "updateBanner"
+            readonly property var updater: backend.updater
+            readonly property string state_: updater.state
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            anchors.bottomMargin: (mixer.loaded ? 80 : 20) + (errorBanner.visible ? errorBanner.height + 8 : 0)
+                                  + (readyBanner.visible ? readyBanner.height + 8 : 0)
+            width: Math.min(parent.width - 40, 620)
+            height: updateColumn.implicitHeight + 22
+            radius: theme.radius
+            visible: updater.notice
+            color: win.panel
+            border.color: theme.accent
+            // Clicks on it aren't for what's behind it.
+            MouseArea { anchors.fill: parent }
+            ColumnLayout {
+                id: updateColumn
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                anchors.margins: 11
+                anchors.leftMargin: 16
+                spacing: 4
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    text: updateBanner.state_ === "updating" ? qsTr("Stems %1 is being installed in the terminal.").arg(updateBanner.updater.version)
+                        : updateBanner.state_ === "done" ? qsTr("Stems %1 is installed. Restart to use it.").arg(updateBanner.updater.version)
+                        : updateBanner.state_ === "failed" ? qsTr("Stems %1 wasn't installed. The one you have still works.").arg(updateBanner.updater.version)
+                        : qsTr("Stems %1 is out.").arg(updateBanner.updater.version)
+                }
+                Label {
+                    objectName: "updateNews"
+                    Layout.fillWidth: true
+                    visible: updateBanner.state_ === "available" && updateBanner.updater.news.length > 0
+                    // Written by others, so never read as anything but text.
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    maximumLineCount: win.height < 600 ? 4 : 8
+                    elide: Text.ElideRight
+                    color: win.dim
+                    text: updateBanner.updater.news.join("\n")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    visible: updateBanner.state_ === "failed"
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: win.dim
+                    text: qsTr("What went wrong is in %1").arg(updateBanner.updater.log)
+                }
+                Row {
+                    Layout.alignment: Qt.AlignRight
+                    spacing: 8
+                    Button {
+                        flat: true
+                        highlighted: true
+                        // Not in the middle of a split, a download or an install.
+                        enabled: !backend.busy
+                        visible: updateBanner.state_ !== "updating"
+                        text: updateBanner.state_ === "done" ? qsTr("Restart") : updateBanner.state_ === "failed" ? qsTr("Try again") : qsTr("Update")
+                        onClicked: updateBanner.state_ === "done" ? backend.restart() : backend.update()
+                    }
+                    Button {
+                        flat: true
+                        text: updateBanner.state_ === "updating" ? qsTr("Dismiss") : qsTr("Later")
+                        onClicked: updateBanner.updater.later()
+                    }
+                    Button {
+                        flat: true
+                        visible: updateBanner.state_ === "available"
+                        text: qsTr("Skip this version")
+                        onClicked: updateBanner.updater.skip()
+                    }
+                }
+            }
+        }
+
         // Short confirmations fade on their own.
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter
@@ -1347,6 +1428,12 @@ ApplicationWindow {
                 onClicked: backend.splitStalledHere()
             }
             Button {
+                text: qsTr("Update it")
+                flat: true
+                visible: backend.stalledTooOld
+                onClicked: backend.updateRemote()
+            }
+            Button {
                 text: qsTr("Wake it")
                 flat: true
                 visible: backend.stalledUnreachable && backend.remoteMac.length > 0
@@ -1495,6 +1582,11 @@ ApplicationWindow {
                             text: modelData.detail
                         }
                     }
+                }
+                ChipButton {
+                    visible: backend.remoteTooOld
+                    text: qsTr("Update Stems on %1").arg(backend.remoteHost)
+                    onClicked: backend.updateRemote()
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -1696,12 +1788,56 @@ ApplicationWindow {
                     }
                 }
 
-                // The name and a version number read the same in every language.
                 Label {
-                    objectName: "settingsVersion"
                     Layout.topMargin: 12
-                    text: "Stems " + Qt.application.version
-                    color: win.dim
+                    text: qsTr("Updates")
+                    font.weight: Font.DemiBold
+                }
+                RowLayout {
+                    id: updateRow
+                    readonly property var updater: backend.updater
+                    Layout.fillWidth: true
+                    spacing: 10
+                    // The name and a version number read the same in every language.
+                    Label {
+                        objectName: "settingsVersion"
+                        text: "Stems " + Qt.application.version
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        wrapMode: Label.Wrap
+                        color: win.dim
+                        text: ({
+                            checking: qsTr("Checking…"),
+                            current: qsTr("This is the newest version."),
+                            offline: qsTr("Couldn't check. Is this computer online?"),
+                            available: qsTr("Stems %1 is out.").arg(updateRow.updater.version),
+                            updating: qsTr("Stems %1 is being installed in the terminal.").arg(updateRow.updater.version),
+                            done: qsTr("Stems %1 is installed. Restart to use it.").arg(updateRow.updater.version),
+                            failed: qsTr("Stems %1 wasn't installed. The one you have still works.").arg(updateRow.updater.version)
+                        })[updateRow.updater.state] || ""
+                    }
+                    ChipButton {
+                        readonly property string state_: updateRow.updater.state
+                        enabled: state_ !== "checking" && state_ !== "updating"
+                                 && !(backend.busy && ["available", "failed", "done"].includes(state_))
+                        text: state_ === "available" ? qsTr("Update") : state_ === "failed" ? qsTr("Try again")
+                            : state_ === "done" ? qsTr("Restart") : qsTr("Check now")
+                        onClicked: state_ === "available" || state_ === "failed" ? backend.update()
+                                 : state_ === "done" ? backend.restart() : updateRow.updater.check()
+                    }
+                }
+                Row {
+                    spacing: 6
+                    Repeater {
+                        model: [true, false]
+                        delegate: ChipButton {
+                            required property bool modelData
+                            active: updateRow.updater.checkAtStart === modelData
+                            text: modelData ? qsTr("Check when Stems starts") : qsTr("Only when asked")
+                            onClicked: updateRow.updater.checkAtStart = modelData
+                        }
+                    }
                 }
             }
         }

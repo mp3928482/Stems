@@ -9,11 +9,14 @@ qmake6 "$ROOT/tests/stems_tests.pro"
 make -j"$(nproc)"
 export QT_QPA_PLATFORM=offscreen
 
-# The two suites don't share anything, so they run side by side.
+# The suites don't share anything, so they run side by side.
 ./stems_tests remote > remote.log 2>&1 &
 remote=$!
+./stems_tests update > update.log 2>&1 &
+update=$!
 status=0
 ./stems_tests || status=1
 wait "$remote" || status=1
-cat remote.log
+wait "$update" || status=1
+cat remote.log update.log
 exit "$status"
